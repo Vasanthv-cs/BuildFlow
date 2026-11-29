@@ -7,6 +7,7 @@ export interface AuthPayload {
   userId: string;
   role: string;
   email: string;
+  sessionId?: string;
 }
 
 declare global {
@@ -32,7 +33,25 @@ export async function authenticate(
       return;
     }
 
-    const payload = jwt.verify(token, env.JWT_SECRET) as AuthPayload;
+    const payload = jwt.verify(token, env.JWT_SECRET, {
+      algorithms: ['HS256'],
+    }) as AuthPayload;
+
+    // Verify session in database if sessionId is present (supports session expiry & revocation)
+    if (payload.sessionId) {
+      const session = await prisma.session.findUnique({
+        where: { id: payload.sessionId },
+        select: { id: true, userId: true, expiresAt: true },
+      });
+
+      if (!session || session.expiresAt < new Date()) {
+        if (session) {
+          await prisma.session.delete({ where: { id: session.id } }).catch(() => {});
+        }
+        res.status(401).json({ error: 'Session expired or revoked' });
+        return;
+      }
+    }
 
     // Verify user still exists and is active
     const user = await prisma.user.findUnique({
@@ -45,7 +64,7 @@ export async function authenticate(
       return;
     }
 
-    req.user = { userId: user.id, role: user.role, email: user.email };
+    req.user = { userId: user.id, role: user.role, email: user.email, sessionId: payload.sessionId };
     next();
   } catch {
     res.status(401).json({ error: 'Invalid or expired token' });

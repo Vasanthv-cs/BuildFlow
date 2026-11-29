@@ -205,41 +205,71 @@ export type PurchaseOrderStatus =
   | 'Draft'
   | 'Ordered'
   | 'Partially Delivered'
+  | 'Partially Received'
   | 'Delivered'
-  | 'Cancelled';
+  | 'Received'
+  | 'Cancelled'
+  | 'draft'
+  | 'ordered'
+  | 'partially_received'
+  | 'received'
+  | 'cancelled';
 
 export interface PurchaseOrderItem {
   id: string;
-  materialId: string;
+  orderId?: string;
+  materialId?: string;
   materialName: string;
+  category?: string;
   unit: string;
   orderedQuantity: number;
+  quantity?: number;
   receivedQuantity: number;
+  quantityReceived?: number;
+  remainingQuantity?: number;
   unitPrice: number;
+  rate?: number;
+  lineTotal?: number;
 }
 
 export interface PurchaseOrder {
   id: string;
   poNumber: string;
+  orderNumber?: string;
   supplierId: string;
-  supplierName: string;
+  supplierName?: string;
   projectId: string;
+  projectName?: string;
   orderDate: string;
   expectedDeliveryDate: string;
+  actualDeliveryDate?: string;
   status: PurchaseOrderStatus;
   items: PurchaseOrderItem[];
   totalAmount: number;
   supplierBillAttachment?: string;
+  attachmentUrl?: string;
   notes?: string;
+  createdAt?: string;
 }
 
 export interface SupplierMaterialRate {
   id: string;
   supplierId: string;
-  materialId: string;
+  supplierName?: string;
+  materialId?: string;
+  materialName?: string;
+  category?: string;
+  unit?: string;
   unitPrice: number;
-  leadTimeDays: number;
-  lastQuotedDate: string;
+  rate?: number;
+  leadTimeDays?: number;
+  lastQuotedDate?: string;
+  rateDate?: string;
+  projectId?: string;
+  projectName?: string;
+  location?: string;
+  notes?: string;
+  attachmentUrl?: string;
 }
 
 export interface SupplierPayment {
@@ -623,6 +653,7 @@ export interface ProjectDocument {
   version: string;
   milestoneStage?: string;
   weekLabel?: string;
+  storageKey?: string;
 }
 
 export type ActivityType =

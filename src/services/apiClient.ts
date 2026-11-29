@@ -63,7 +63,7 @@ function buildQuery(params?: Record<string, string | number | boolean | undefine
 
 // ── Auth API ─────────────────────────────────────────────────────────────────
 export const authApi = {
-  login: (data: { email: string; password: string }) =>
+  login: (data: { email: string; password: string; rememberMe?: boolean }) =>
     request<{ user: { id: string; email: string; name: string; role: string } }>('/api/v1/auth/login', {
       method: 'POST',
       body: JSON.stringify(data),
@@ -72,6 +72,12 @@ export const authApi = {
   logout: () =>
     request<{ message: string }>('/api/v1/auth/logout', {
       method: 'POST',
+    }),
+
+  forgotPassword: (data: { email: string }) =>
+    request<{ message: string; procedure?: string }>('/api/v1/auth/forgot-password', {
+      method: 'POST',
+      body: JSON.stringify(data),
     }),
 
   getMe: () =>
@@ -254,6 +260,40 @@ export const wagesApi = {
       method: 'PATCH',
       body: JSON.stringify(data),
     }),
+
+  pay: (id: string) =>
+    request<{ wage: any }>(`/api/v1/wages/${id}/pay`, {
+      method: 'POST',
+    }),
+
+  getRoleConfigs: () =>
+    request<{ roles: any[] }>('/api/v1/wages/config/roles'),
+
+  updateRoleConfig: (role: string, data: { defaultDailySalary: number | string; description?: string }) =>
+    request<{ roleConfig: any }>(`/api/v1/wages/config/roles/${encodeURIComponent(role)}`, {
+      method: 'PUT',
+      body: JSON.stringify(data),
+    }),
+
+  getShiftRules: () =>
+    request<{ shifts: any[] }>('/api/v1/wages/config/shifts'),
+
+  createShiftRule: (data: any) =>
+    request<{ shiftRule: any }>('/api/v1/wages/config/shifts', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    }),
+
+  updateShiftRule: (id: string, data: any) =>
+    request<{ shiftRule: any }>(`/api/v1/wages/config/shifts/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(data),
+    }),
+
+  toggleShiftRule: (id: string) =>
+    request<{ shiftRule: any }>(`/api/v1/wages/config/shifts/${id}/toggle`, {
+      method: 'PATCH',
+    }),
 };
 
 // ── Expenses API ─────────────────────────────────────────────────────────────
@@ -329,9 +369,51 @@ export const suppliersApi = {
       body: JSON.stringify(data),
     }),
 
+  listPayments: (params?: { supplierId?: string; page?: number; limit?: number }) =>
+    request<{ payments: any[]; total: number }>(`/api/v1/suppliers/payments${buildQuery(params)}`),
+
   recordPayment: (data: any) =>
     request<{ payment: any }>('/api/v1/suppliers/payments', {
       method: 'POST',
+      body: JSON.stringify(data),
+    }),
+
+  listRates: (params?: { supplierId?: string; materialName?: string; category?: string; unit?: string; projectId?: string; page?: number; limit?: number }) =>
+    request<{ rates: any[]; total: number }>(`/api/v1/suppliers/rates${buildQuery(params)}`),
+
+  createRate: (data: any) =>
+    request<{ rate: any }>('/api/v1/suppliers/rates', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    }),
+
+  compareRates: (params?: { materialName?: string; unit?: string }) =>
+    request<{ comparisons: any[] }>(`/api/v1/suppliers/rates/compare${buildQuery(params)}`),
+};
+
+// ── Orders API (Material Purchase Orders) ───────────────────────────────────
+export const ordersApi = {
+  list: (params?: { projectId?: string; supplierId?: string; status?: string; search?: string; page?: number; limit?: number }) =>
+    request<{ orders: any[]; total: number }>(`/api/v1/orders${buildQuery(params)}`),
+
+  get: (id: string) =>
+    request<{ order: any }>(`/api/v1/orders/${id}`),
+
+  create: (data: any) =>
+    request<{ order: any }>('/api/v1/orders', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    }),
+
+  recordDelivery: (id: string, data: { actualDeliveryDate?: string; notes?: string; items: { itemId: string; receivedQuantity: number; isDelta?: boolean }[] }) =>
+    request<{ order: any }>(`/api/v1/orders/${id}/deliveries`, {
+      method: 'PATCH',
+      body: JSON.stringify(data),
+    }),
+
+  update: (id: string, data: any) =>
+    request<{ order: any }>(`/api/v1/orders/${id}`, {
+      method: 'PATCH',
       body: JSON.stringify(data),
     }),
 };
@@ -379,6 +461,23 @@ export const reportsApi = {
       expenseCount: number;
       paymentCount: number;
     }>(`/api/v1/reports/financial-summary${buildQuery(params)}`),
+
+  constructionAnalytics: (params?: { projectId?: string; startDate?: string; endDate?: string }) =>
+    request<{
+      meta: { title: string; purpose: string; timestamp: string };
+      summary: {
+        totalRecordedOrderValue: number;
+        totalRecordedLabourCost: number;
+        totalRecordedExpenses: number;
+        totalEstimatedCost: number;
+      };
+      projectBreakdown: any[];
+      monthlyCostTrends: any[];
+      supplierAnalytics: any[];
+      materialAnalytics: any[];
+      outstandingDeliveries: any[];
+      labourAnalytics: any;
+    }>(`/api/v1/reports/construction-analytics${buildQuery(params)}`),
 };
 
 // ── Documents API ────────────────────────────────────────────────────────────

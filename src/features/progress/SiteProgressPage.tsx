@@ -64,6 +64,9 @@ export function SiteProgressPage() {
     updateMilestoneProgress,
     reviewProgressReport,
     reviewSiteUpload,
+    reportsLoading,
+    reportsError,
+    refreshReports,
   } = useBuildFlow();
 
   const [selectedProjectId, setSelectedProjectId] = useState(projects[0]?.id ?? '');

@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   FileText,
   Search,
@@ -47,7 +47,7 @@ import {
   DialogTitle,
 } from '@/src/components/ui/dialog';
 import { useBuildFlow } from '@/src/context/BuildFlowContext';
-import { useAuth } from '@/src/context/AuthContext';
+import { useAuth, isDemoAuthEnabled } from '@/src/context/AuthContext';
 import { formatIndianDate } from '@/src/lib/utils';
 import { documentsApi } from '@/src/services/apiClient';
 
@@ -90,13 +90,96 @@ const CATEGORY_COLORS: Record<DocumentCategoryType, { bg: string; text: string; 
   'Other': { bg: 'bg-stone-50', text: 'text-stone-700', border: 'border-stone-200' },
 };
 
+const DEMO_EXTRA_DOCUMENTS: DocumentItem[] = [
+  {
+    id: 'doc-ext-1',
+    projectId: 'proj-1',
+    title: 'Architectural G+2 Stamped Blueprints',
+    category: 'Approved drawings',
+    fileName: 'Kulkarni_G+2_Approved_Drawings_v2.dwg',
+    fileSize: '14.8 MB',
+    uploadedBy: 'Sanjay Deshmukh (Architect)',
+    uploadedDate: '2026-03-28',
+    version: 'v2.1',
+  },
+  {
+    id: 'doc-ext-2',
+    projectId: 'proj-1',
+    title: 'Signed Master Construction Agreement',
+    category: 'Customer agreements',
+    fileName: 'Agreement_Anand_Kulkarni_Signed.pdf',
+    fileSize: '3.4 MB',
+    uploadedBy: 'Vikram Menon (Owner)',
+    uploadedDate: '2026-03-15',
+    version: 'v1.0',
+  },
+  {
+    id: 'doc-ext-3',
+    projectId: 'proj-2',
+    title: 'Structural Foundation Rebar Schedule',
+    category: 'Approved drawings',
+    fileName: 'Sharma_Residence_Rebar_Bending_Schedule.pdf',
+    fileSize: '2.1 MB',
+    uploadedBy: 'Prakash Gowda (Engineer)',
+    uploadedDate: '2026-07-22',
+    version: 'v1.0',
+  },
+  {
+    id: 'doc-ext-4',
+    projectId: 'proj-1',
+    title: 'Ultratech Cement 200 Bags Bill',
+    category: 'Material bills',
+    fileName: 'INV-UT-44829_Ultratech_Nov2026.pdf',
+    fileSize: '1.2 MB',
+    uploadedBy: 'Ramesh Gupta (Supplier)',
+    uploadedDate: '2026-11-10',
+    version: 'v1.0',
+  },
+  {
+    id: 'doc-ext-5',
+    projectId: 'proj-1',
+    title: 'Stage 3 Roof Slab Milestone Receipt',
+    category: 'Payment receipts',
+    fileName: 'RC-KLK-2026-004_RoofSlab.pdf',
+    fileSize: '840 KB',
+    uploadedBy: 'Accounts Dept',
+    uploadedDate: '2026-10-15',
+    version: 'v1.0',
+  },
+  {
+    id: 'doc-ext-6',
+    projectId: 'proj-3',
+    title: 'Approved Civil Work Quotation',
+    category: 'Quotations',
+    fileName: 'Deshmukh_Villa_Civil_Work_Estimate_v3.pdf',
+    fileSize: '1.9 MB',
+    uploadedBy: 'Vikram Menon (Owner)',
+    uploadedDate: '2026-08-01',
+    version: 'v3.0',
+  },
+  {
+    id: 'doc-ext-7',
+    projectId: 'proj-1',
+    title: 'Plinth Beam Curing Site Photograph',
+    category: 'Site photographs',
+    fileName: 'IMG_20261118_Plinth_Curing_HighRes.jpg',
+    fileSize: '4.6 MB',
+    uploadedBy: 'Ravi Kumar (Supervisor)',
+    uploadedDate: '2026-11-18',
+    version: 'v1.0',
+  },
+];
+
 export function DocumentsPage() {
-  const { projects, documents: rawDocs } = useBuildFlow();
+  const { projects, documents: rawDocs, documentsLoading, documentsError, refreshDocuments } = useBuildFlow();
   const { currentUser } = useAuth();
 
-  // Normalize initial documents to the 9 comprehensive document categories
-  const [localDocs, setLocalDocs] = useState<DocumentItem[]>(() => [
-    ...rawDocs.map((d) => {
+  const [localAddedDocs, setLocalAddedDocs] = useState<DocumentItem[]>([]);
+  const [actionError, setActionError] = useState<string | null>(null);
+
+  // Normalize documents from BuildFlowContext to the 9 comprehensive document categories
+  const localDocs = useMemo<DocumentItem[]>(() => {
+    const fromContext = rawDocs.map((d) => {
       let cat: DocumentCategoryType = 'Project documents';
       if (d.category.includes('Drawing')) cat = 'Approved drawings';
       else if (d.category.includes('Agreement')) cat = 'Customer agreements';
@@ -112,86 +195,18 @@ export function DocumentsPage() {
         uploadedBy: d.uploadedBy,
         uploadedDate: d.uploadedDate,
         version: d.version,
+        storageKey: (d as any).storageKey,
       };
-    }),
-    {
-      id: 'doc-ext-1',
-      projectId: 'proj-1',
-      title: 'Architectural G+2 Stamped Blueprints',
-      category: 'Approved drawings',
-      fileName: 'Kulkarni_G+2_Approved_Drawings_v2.dwg',
-      fileSize: '14.8 MB',
-      uploadedBy: 'Sanjay Deshmukh (Architect)',
-      uploadedDate: '2026-03-28',
-      version: 'v2.1',
-    },
-    {
-      id: 'doc-ext-2',
-      projectId: 'proj-1',
-      title: 'Signed Master Construction Agreement',
-      category: 'Customer agreements',
-      fileName: 'Agreement_Anand_Kulkarni_Signed.pdf',
-      fileSize: '3.4 MB',
-      uploadedBy: 'Vikram Menon (Owner)',
-      uploadedDate: '2026-03-15',
-      version: 'v1.0',
-    },
-    {
-      id: 'doc-ext-3',
-      projectId: 'proj-2',
-      title: 'Structural Foundation Rebar Schedule',
-      category: 'Approved drawings',
-      fileName: 'Sharma_Residence_Rebar_Bending_Schedule.pdf',
-      fileSize: '2.1 MB',
-      uploadedBy: 'Prakash Gowda (Engineer)',
-      uploadedDate: '2026-07-22',
-      version: 'v1.0',
-    },
-    {
-      id: 'doc-ext-4',
-      projectId: 'proj-1',
-      title: 'Ultratech Cement 200 Bags Bill',
-      category: 'Material bills',
-      fileName: 'INV-UT-44829_Ultratech_Nov2026.pdf',
-      fileSize: '1.2 MB',
-      uploadedBy: 'Ramesh Gupta (Supplier)',
-      uploadedDate: '2026-11-10',
-      version: 'v1.0',
-    },
-    {
-      id: 'doc-ext-5',
-      projectId: 'proj-1',
-      title: 'Stage 3 Roof Slab Milestone Receipt',
-      category: 'Payment receipts',
-      fileName: 'RC-KLK-2026-004_RoofSlab.pdf',
-      fileSize: '840 KB',
-      uploadedBy: 'Accounts Dept',
-      uploadedDate: '2026-10-15',
-      version: 'v1.0',
-    },
-    {
-      id: 'doc-ext-6',
-      projectId: 'proj-3',
-      title: 'Approved Civil Work Quotation',
-      category: 'Quotations',
-      fileName: 'Deshmukh_Villa_Civil_Work_Estimate_v3.pdf',
-      fileSize: '1.9 MB',
-      uploadedBy: 'Vikram Menon (Owner)',
-      uploadedDate: '2026-08-01',
-      version: 'v3.0',
-    },
-    {
-      id: 'doc-ext-7',
-      projectId: 'proj-1',
-      title: 'Plinth Beam Curing Site Photograph',
-      category: 'Site photographs',
-      fileName: 'IMG_20261118_Plinth_Curing_HighRes.jpg',
-      fileSize: '4.6 MB',
-      uploadedBy: 'Ravi Kumar (Supervisor)',
-      uploadedDate: '2026-11-18',
-      version: 'v1.0',
-    },
-  ]);
+    });
+
+    const combined = [...localAddedDocs, ...fromContext];
+    if (isDemoAuthEnabled()) {
+      const existingIds = new Set(combined.map((d) => d.id));
+      const demoItems = DEMO_EXTRA_DOCUMENTS.filter((d) => !existingIds.has(d.id));
+      return [...combined, ...demoItems];
+    }
+    return combined;
+  }, [rawDocs, localAddedDocs]);
 
   // Filters state
   const [searchQuery, setSearchQuery] = useState('');
@@ -251,7 +266,20 @@ export function DocumentsPage() {
   }, [localDocs]);
 
   const handleDownload = (doc: DocumentItem) => {
-    // Generate text/binary download placeholder with document metadata
+    // If we have an id that is not a synthetic demo item, use real backend download endpoint
+    if (doc.id && !doc.id.startsWith('doc-ext-')) {
+      const downloadUrl = `/api/v1/documents/download?id=${encodeURIComponent(doc.id)}`;
+      const a = document.createElement('a');
+      a.href = downloadUrl;
+      a.download = doc.fileName;
+      a.target = '_blank';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      return;
+    }
+
+    // Generate text/binary download placeholder with document metadata for demo items
     const content = `BuildFlow Document Centre\n=======================\nDocument: ${doc.title}\nFile: ${doc.fileName}\nCategory: ${doc.category}\nVersion: ${doc.version}\nUploaded By: ${doc.uploadedBy}\nUpload Date: ${doc.uploadedDate}\nProject ID: ${doc.projectId}\nVerified Authentic Construction Record.`;
     const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
     const url = URL.createObjectURL(blob);
@@ -269,6 +297,7 @@ export function DocumentsPage() {
     if (!formTitle.trim()) return;
 
     setIsUploading(true);
+    setActionError(null);
 
     const fileName = uploadFileObj ? uploadFileObj.name : `${formTitle.replace(/\s+/g, '_')}.pdf`;
     const fileSize = uploadFileObj
@@ -284,25 +313,33 @@ export function DocumentsPage() {
         formData.append('category', formCategory);
         formData.append('projectId', formProjectId);
         await documentsApi.upload(formData);
-      } catch (err) {
-        console.warn('[DocumentsPage] Backend upload fallback to local state:', err);
+        await refreshDocuments();
+      } catch (err: any) {
+        console.warn('[DocumentsPage] Backend upload failed:', err);
+        setActionError(err?.message || 'Failed to upload document to server');
+        setIsUploading(false);
+        return;
       }
+    } else if (isDemoAuthEnabled()) {
+      const newDoc: DocumentItem = {
+        id: `doc-${Date.now()}`,
+        projectId: formProjectId,
+        title: formTitle,
+        category: formCategory,
+        fileName,
+        fileSize,
+        uploadedBy: currentUser?.fullName || 'Current User',
+        uploadedDate: new Date().toISOString().split('T')[0],
+        version: formVersion || 'v1.0',
+        notes: formNotes,
+      };
+      setLocalAddedDocs((prev) => [newDoc, ...prev]);
+    } else {
+      setActionError('Please select a file to upload.');
+      setIsUploading(false);
+      return;
     }
 
-    const newDoc: DocumentItem = {
-      id: `doc-${Date.now()}`,
-      projectId: formProjectId,
-      title: formTitle,
-      category: formCategory,
-      fileName,
-      fileSize,
-      uploadedBy: currentUser?.fullName || 'Current User',
-      uploadedDate: new Date().toISOString().split('T')[0],
-      version: formVersion || 'v1.0',
-      notes: formNotes,
-    };
-
-    setLocalDocs((prev) => [newDoc, ...prev]);
     setIsUploading(false);
     setUploadOpen(false);
 
@@ -313,13 +350,19 @@ export function DocumentsPage() {
   };
 
   const handleDelete = async (id: string) => {
+    setActionError(null);
     try {
-      await documentsApi.delete(id);
-    } catch {
-      // Local fallback
+      if (!id.startsWith('doc-ext-')) {
+        await documentsApi.delete(id);
+        await refreshDocuments();
+      }
+      setLocalAddedDocs((prev) => prev.filter((d) => d.id !== id));
+      setDeleteConfirmDoc(null);
+    } catch (err: any) {
+      console.error('[DocumentsPage] Delete failed:', err);
+      // Do not silently delete local UI records if backend delete fails!
+      setActionError(err?.message || 'Failed to delete document from server');
     }
-    setLocalDocs((prev) => prev.filter((d) => d.id !== id));
-    setDeleteConfirmDoc(null);
   };
 
   return (
@@ -334,6 +377,35 @@ export function DocumentsPage() {
           </Button>
         }
       />
+
+      {/* Loading state banner */}
+      {documentsLoading && (
+        <div className="mb-4 rounded-lg bg-blue-50 p-4 text-sm text-blue-700 flex items-center gap-2">
+          <span className="inline-block h-4 w-4 animate-spin rounded-full border-2 border-current border-t-transparent" />
+          <span>Loading project documents...</span>
+        </div>
+      )}
+
+      {/* Error state banner with retry */}
+      {(documentsError || actionError) && (
+        <div className="mb-4 rounded-lg bg-red-50 p-4 text-sm text-red-700 flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <AlertCircle className="h-4 w-4 text-red-600 shrink-0" />
+            <span>{actionError || documentsError}</span>
+          </div>
+          <Button
+            size="sm"
+            variant="outline"
+            className="border-red-300 text-red-800 hover:bg-red-100"
+            onClick={() => {
+              setActionError(null);
+              refreshDocuments();
+            }}
+          >
+            Retry
+          </Button>
+        </div>
+      )}
 
       {/* KPI Stats Bar */}
       <div className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">

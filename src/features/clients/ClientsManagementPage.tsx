@@ -55,11 +55,16 @@ export function ClientsManagementPage() {
     clientCredentials,
     createClientCredential,
     updateClientCredential,
+    clientsLoading,
+    clientsError,
+    refreshClients,
   } = useBuildFlow();
 
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editingAccount, setEditingAccount] =
     useState<ClientCredentialAccount | null>(null);
+  const [isSaving, setIsSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
 
   const [customerName, setCustomerName] = useState('');
   const [username, setUsername] = useState('');
@@ -92,6 +97,8 @@ export function ClientsManagementPage() {
     setAssignedProjectIds([projects[0]?.id ?? 'proj-1']);
     setAccountStatus('Active');
     setNotes('');
+    setSaveError(null);
+    setIsSaving(false);
     setDialogOpen(true);
   };
 
@@ -104,6 +111,8 @@ export function ClientsManagementPage() {
     setAssignedProjectIds(acc.assignedProjectIds);
     setAccountStatus(acc.accountStatus);
     setNotes(acc.notes ?? '');
+    setSaveError(null);
+    setIsSaving(false);
     setDialogOpen(true);
   };
 
@@ -115,46 +124,55 @@ export function ClientsManagementPage() {
     );
   };
 
-  const handleSave = (e: React.FormEvent) => {
+  const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (
       !customerName.trim() ||
       !username.trim() ||
-      assignedProjectIds.length === 0
+      assignedProjectIds.length === 0 ||
+      isSaving
     ) {
       return;
     }
 
-    if (editingAccount) {
-      const updatedPatch: Partial<ClientCredentialAccount> = {
-        customerName: customerName.trim(),
-        username: username.trim().toLowerCase(),
-        email: email.trim(),
-        phone: phone.trim(),
-        assignedProjectIds,
-        accountStatus,
-        notes: notes.trim(),
-      };
-      updateClientCredential(editingAccount.id, updatedPatch);
-      syncClientCredentialUser({
-        ...editingAccount,
-        ...updatedPatch,
-      });
-    } else {
-      const created = createClientCredential({
-        customerId: `cust-${Date.now()}`,
-        customerName: customerName.trim(),
-        username: username.trim().toLowerCase(),
-        email: email.trim(),
-        phone: phone.trim(),
-        assignedProjectIds,
-        accountStatus,
-        notes: notes.trim(),
-      });
-      syncClientCredentialUser(created);
+    setIsSaving(true);
+    setSaveError(null);
+    try {
+      if (editingAccount) {
+        const updatedPatch: Partial<ClientCredentialAccount> = {
+          customerName: customerName.trim(),
+          username: username.trim().toLowerCase(),
+          email: email.trim(),
+          phone: phone.trim(),
+          assignedProjectIds,
+          accountStatus,
+          notes: notes.trim(),
+        };
+        await updateClientCredential(editingAccount.id, updatedPatch);
+        syncClientCredentialUser({
+          ...editingAccount,
+          ...updatedPatch,
+        });
+      } else {
+        const created = await createClientCredential({
+          customerId: `cust-${Date.now()}`,
+          customerName: customerName.trim(),
+          username: username.trim().toLowerCase(),
+          email: email.trim(),
+          phone: phone.trim(),
+          assignedProjectIds,
+          accountStatus,
+          notes: notes.trim(),
+        });
+        syncClientCredentialUser(created);
+      }
+      setDialogOpen(false);
+    } catch (err: any) {
+      console.error('[ClientsManagementPage] Save failed:', err);
+      setSaveError(err.message || 'Failed to save client on server.');
+    } finally {
+      setIsSaving(false);
     }
-
-    setDialogOpen(false);
   };
 
   const handleTestClientPortal = (acc: ClientCredentialAccount) => {
@@ -191,6 +209,15 @@ export function ClientsManagementPage() {
           </Button>
         }
       />
+
+      {clientsError && (
+        <div className="mb-5 flex items-center justify-between rounded border border-red-200 bg-red-50 p-4 text-xs text-red-800">
+          <span>Failed to synchronize clients with backend: {clientsError}</span>
+          <Button variant="outline" size="sm" onClick={() => refreshClients()}>
+            Retry Connection
+          </Button>
+        </div>
+      )}
 
       <div className="mb-5 grid grid-cols-1 gap-4 sm:grid-cols-3">
         <Card className="p-4">
@@ -240,7 +267,12 @@ export function ClientsManagementPage() {
           </CardDescription>
         </CardHeader>
         <CardContent className="p-0">
-          <Table>
+          {clientsLoading && clientCredentials.length === 0 ? (
+            <div className="p-12 text-center text-[#77766F] font-mono">
+              Loading client accounts from backend server...
+            </div>
+          ) : (
+            <Table>
             <TableHeader>
               <TableRow>
                 <TableHead>Client / Homeowner</TableHead>
@@ -336,6 +368,7 @@ export function ClientsManagementPage() {
               })}
             </TableBody>
           </Table>
+          )}
         </CardContent>
       </Card>
 
@@ -353,6 +386,11 @@ export function ClientsManagementPage() {
           </DialogHeader>
 
           <form onSubmit={handleSave} className="space-y-4 px-6 py-4 overflow-y-auto">
+            {saveError && (
+              <div className="rounded border border-red-200 bg-red-50 p-3 text-xs text-red-700">
+                {saveError}
+              </div>
+            )}
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div className="space-y-1.5">
                 <Label>Client / Homeowner Name *</Label>
@@ -453,12 +491,13 @@ export function ClientsManagementPage() {
               <Button
                 type="button"
                 variant="outline"
+                disabled={isSaving}
                 onClick={() => setDialogOpen(false)}
               >
                 Cancel
               </Button>
-              <Button type="submit" disabled={assignedProjectIds.length === 0}>
-                {editingAccount ? 'Save Changes' : 'Create Client Account'}
+              <Button type="submit" disabled={assignedProjectIds.length === 0 || isSaving}>
+                {isSaving ? 'Saving...' : editingAccount ? 'Save Changes' : 'Create Client Account'}
               </Button>
             </DialogFooter>
           </form>

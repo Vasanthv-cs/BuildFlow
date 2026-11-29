@@ -44,6 +44,7 @@ import {
   TableRow,
 } from '@/src/components/ui/table';
 import { useBuildFlow } from '@/src/context/BuildFlowContext';
+import { useAuth } from '@/src/context/AuthContext';
 import { formatINR, formatIndianDate } from '@/src/lib/utils';
 import { WorkerStatementDialog } from './components/WorkerStatementDialog';
 import type { AttendanceStatus, PaymentMode, Worker, WorkerRole } from '@/src/types';
@@ -70,6 +71,10 @@ export function WorkersPage() {
     attendanceRecords,
     workerAdvances,
     wagePayments,
+    rawWages,
+    approveWageRun,
+    markWagePaid,
+    refreshWages,
     createWorker,
     updateWorker,
     recordBulkAttendance,
@@ -78,6 +83,21 @@ export function WorkersPage() {
     recordWagePayment,
     getWorkerWageSummary,
   } = useBuildFlow();
+  const { currentUser } = useAuth();
+  const isOwnerOrAdmin = currentUser?.role === 'owner';
+
+  // Payroll approval dialog state
+  const [payrollApproveOpen, setPayrollApproveOpen] = useState(false);
+  const [payrollWeekStart, setPayrollWeekStart] = useState('2026-11-17');
+  const [payrollWeekEnd, setPayrollWeekEnd] = useState('2026-11-23');
+  const [payrollProjectId, setPayrollProjectId] = useState<string>('all');
+  const [isApproving, setIsApproving] = useState(false);
+  const [payrollNotice, setPayrollNotice] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
+
+  // Mark wage paid dialog state
+  const [payConfirmWage, setPayConfirmWage] = useState<any | null>(null);
+  const [isMarkingPaid, setIsMarkingPaid] = useState(false);
+  const [payNotice, setPayNotice] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
 
   // Search & filter state for Weekly Wages & Workers
   const [searchQuery, setSearchQuery] = useState('');
@@ -218,11 +238,11 @@ export function WorkersPage() {
     setWorkerDialogOpen(true);
   };
 
-  const handleSaveWorker = (e: React.FormEvent) => {
+  const handleSaveWorker = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!wName.trim() || Number(wDailyWage) <= 0) return;
     if (editingWorker) {
-      updateWorker(editingWorker.id, {
+      await updateWorker(editingWorker.id, {
         name: wName.trim(),
         phone: wPhone.trim(),
         role: wRole,
@@ -233,11 +253,12 @@ export function WorkersPage() {
         active: wActive,
       });
     } else {
-      createWorker({
+      await createWorker({
         name: wName.trim(),
         phone: wPhone.trim(),
         role: wRole,
         dailyWage: Number(wDailyWage),
+        individualDailySalary: Number(wDailyWage),
         joinedDate: wJoinedDate,
         assignedProjectId: wProjectId,
         assignedProjectIds: [wProjectId],
@@ -247,24 +268,28 @@ export function WorkersPage() {
     setWorkerDialogOpen(false);
   };
 
-  const handleSaveBulkAttendance = () => {
+  const handleSaveBulkAttendance = async () => {
     const entries = assignedWorkersForSite.map((w) => ({
       workerId: w.id,
       status: bulkDraft[w.id] ?? 'Present',
     }));
-    const result = recordBulkAttendance(attProjectId, attDate, entries);
-    setAttNotice(
-      result.updated > 0 && result.created === 0
-        ? `Updated ${result.updated} existing record(s) for ${formatIndianDate(attDate)} (duplicates prevented).`
-        : `Saved attendance: ${result.created} new, ${result.updated} updated for ${formatIndianDate(attDate)}.`,
-    );
+    try {
+      const result = await recordBulkAttendance(attProjectId, attDate, entries);
+      setAttNotice(
+        result.updated > 0 && result.created === 0
+          ? `Updated ${result.updated} existing record(s) for ${formatIndianDate(attDate)} (duplicates prevented).`
+          : `Saved attendance: ${result.created} new, ${result.updated} updated for ${formatIndianDate(attDate)}.`,
+      );
+    } catch (err: any) {
+      setAttNotice(`Failed to save attendance: ${err.message || 'Error occurred'}`);
+    }
   };
 
-  const handleRecordAdvance = (e: React.FormEvent) => {
+  const handleRecordAdvance = async (e: React.FormEvent) => {
     e.preventDefault();
     const amt = Number(advAmount);
     if (!advanceWorker || !Number.isFinite(amt) || amt <= 0) return;
-    recordWorkerAdvance({
+    await recordWorkerAdvance({
       workerId: advanceWorker.id,
       projectId: advanceWorker.assignedProjectId,
       date: advDate,
@@ -277,11 +302,11 @@ export function WorkersPage() {
     setAdvReason('');
   };
 
-  const handleRecordWagePay = (e: React.FormEvent) => {
+  const handleRecordWagePay = async (e: React.FormEvent) => {
     e.preventDefault();
     const amt = Number(payAmount);
     if (!payWorker || !Number.isFinite(amt) || amt <= 0) return;
-    recordWagePayment({
+    await recordWagePayment({
       workerId: payWorker.id,
       projectId: payWorker.assignedProjectId,
       date: payDate,
@@ -299,6 +324,120 @@ export function WorkersPage() {
     ? wageSummaries.find((s) => s.worker.id === statementWorkerId)
     : undefined;
 
+  const payrollPreviewWorkers = useMemo(() => {
+    return workers
+      .filter((w) => w.active ?? true)
+      .filter(
+        (w) =>
+          payrollProjectId === 'all' ||
+          w.assignedProjectId === payrollProjectId ||
+          (w.assignedProjectIds ?? []).includes(payrollProjectId),
+      )
+      .map((w) => {
+        const existingWage = rawWages.find(
+          (rw: any) =>
+            rw.workerId === w.id &&
+            rw.weekStart?.slice(0, 10) === payrollWeekStart &&
+            rw.weekEnd?.slice(0, 10) === payrollWeekEnd,
+        );
+        const summary = getWorkerWageSummary(w.id);
+        return {
+          worker: w,
+          existingWage,
+          isApproved:
+            existingWage &&
+            (existingWage.status === 'approved' || existingWage.status === 'paid'),
+          isPaid: existingWage && existingWage.status === 'paid',
+          wageId: existingWage?.id,
+          summary,
+        };
+      });
+  }, [
+    workers,
+    payrollProjectId,
+    rawWages,
+    payrollWeekStart,
+    payrollWeekEnd,
+    getWorkerWageSummary,
+  ]);
+
+  const handleApprovePayrollPeriod = async () => {
+    setIsApproving(true);
+    setPayrollNotice(null);
+    let approvedCount = 0;
+    let duplicateCount = 0;
+    let errorCount = 0;
+
+    const unapproved = payrollPreviewWorkers.filter((item) => !item.isApproved);
+    if (unapproved.length === 0) {
+      setPayrollNotice({
+        type: 'error',
+        message: 'All workers in this list are already approved for this period.',
+      });
+      setIsApproving(false);
+      return;
+    }
+
+    for (const item of unapproved) {
+      try {
+        await approveWageRun({
+          workerId: item.worker.id,
+          projectId: item.worker.assignedProjectId,
+          weekStart: payrollWeekStart,
+          weekEnd: payrollWeekEnd,
+          notes: `Weekly payroll approval for ${payrollWeekStart} to ${payrollWeekEnd}`,
+        });
+        approvedCount += 1;
+      } catch (err: any) {
+        if (err?.message?.includes('Duplicate') || err?.status === 409) {
+          duplicateCount += 1;
+        } else {
+          errorCount += 1;
+        }
+      }
+    }
+
+    if (approvedCount > 0) {
+      setPayrollNotice({
+        type: 'success',
+        message: `✓ Successfully approved payroll for ${approvedCount} worker(s). Database truth verified authoritatively by server. Advances deducted and locked.`,
+      });
+      await refreshWages();
+    } else if (duplicateCount > 0 && errorCount === 0) {
+      setPayrollNotice({
+        type: 'error',
+        message: `Payroll for these workers and week period has already been approved (duplicate prevented).`,
+      });
+    } else {
+      setPayrollNotice({
+        type: 'error',
+        message: `Failed to approve payroll. Please check worker attendance records.`,
+      });
+    }
+    setIsApproving(false);
+  };
+
+  const handleConfirmMarkPaid = async () => {
+    if (!payConfirmWage) return;
+    setIsMarkingPaid(true);
+    try {
+      await markWagePaid(payConfirmWage.id);
+      setPayNotice({
+        type: 'success',
+        message: `✓ Wage payment of ₹${Number(payConfirmWage.netWage).toLocaleString('en-IN')} marked as paid and settled.`,
+      });
+      setPayConfirmWage(null);
+      await refreshWages();
+    } catch (err: any) {
+      setPayNotice({
+        type: 'error',
+        message: err?.message || 'Failed to record wage payment.',
+      });
+    } finally {
+      setIsMarkingPaid(false);
+    }
+  };
+
   return (
     <PageContainer>
       <PageHeader
@@ -306,6 +445,16 @@ export function WorkersPage() {
         description="Approve supervisor-submitted attendance, review shift-based wage tallies, disburse weekly payments, and print worker statements."
         actions={
           <div className="flex flex-wrap items-center gap-2">
+            {isOwnerOrAdmin && (
+              <Button
+                size="sm"
+                onClick={() => setPayrollApproveOpen(true)}
+                className="bg-[#C66A3D] hover:bg-[#b05c33] text-white"
+              >
+                <ShieldCheck className="h-4 w-4" />
+                Approve Weekly Payroll
+              </Button>
+            )}
             <Button variant="outline" size="sm" onClick={() => window.print()}>
               <Printer className="h-4 w-4" />
               Print Payroll Register
@@ -317,6 +466,37 @@ export function WorkersPage() {
           </div>
         }
       />
+
+      {/* Payroll Approval & Wage Payment Status Banners */}
+      {payrollNotice && (
+        <div
+          className={`mb-4 rounded-lg p-3 text-xs font-medium flex items-center justify-between ${
+            payrollNotice.type === 'success'
+              ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+              : 'bg-red-50 text-red-800 border border-red-200'
+          }`}
+        >
+          <span>{payrollNotice.message}</span>
+          <Button variant="ghost" size="sm" onClick={() => setPayrollNotice(null)}>
+            Dismiss
+          </Button>
+        </div>
+      )}
+
+      {payNotice && (
+        <div
+          className={`mb-4 rounded-lg p-3 text-xs font-medium flex items-center justify-between ${
+            payNotice.type === 'success'
+              ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+              : 'bg-red-50 text-red-800 border border-red-200'
+          }`}
+        >
+          <span>{payNotice.message}</span>
+          <Button variant="ghost" size="sm" onClick={() => setPayNotice(null)}>
+            Dismiss
+          </Button>
+        </div>
+      )}
 
       {/* Owner Attendance Approval & Payroll Banner */}
       <Card className="mb-5 border-[#E7C4B3] bg-[#FBF1EC]/75 p-4">
@@ -703,18 +883,57 @@ export function WorkersPage() {
                               <Plus className="h-3 w-3" />
                               Advance
                             </Button>
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              disabled={item.netPayable <= 0}
-                              onClick={() => {
-                                setPayWorker(item.worker);
-                                setPayAmount(String(item.netPayable));
-                              }}
-                            >
-                              <IndianRupee className="h-3 w-3" />
-                              Pay
-                            </Button>
+                            {(() => {
+                              const approvedWage = rawWages.find(
+                                (w: any) =>
+                                  w.workerId === item.worker.id && w.status === 'approved',
+                              );
+                              const paidWage = rawWages.find(
+                                (w: any) =>
+                                  w.workerId === item.worker.id && w.status === 'paid',
+                              );
+
+                              if (isOwnerOrAdmin && approvedWage) {
+                                return (
+                                  <Button
+                                    size="sm"
+                                    className="bg-emerald-700 hover:bg-emerald-800 text-white"
+                                    onClick={() =>
+                                      setPayConfirmWage({
+                                        ...approvedWage,
+                                        worker: item.worker,
+                                      })
+                                    }
+                                  >
+                                    <CheckCircle2 className="h-3 w-3" />
+                                    Disburse (₹
+                                    {Number(approvedWage.netWage).toLocaleString('en-IN')}
+                                    )
+                                  </Button>
+                                );
+                              }
+
+                              if (paidWage && !approvedWage && item.netPayable <= 0) {
+                                return (
+                                  <Badge variant="success">Paid</Badge>
+                                );
+                              }
+
+                              return (
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  disabled={item.netPayable <= 0}
+                                  onClick={() => {
+                                    setPayWorker(item.worker);
+                                    setPayAmount(String(item.netPayable));
+                                  }}
+                                >
+                                  <IndianRupee className="h-3 w-3" />
+                                  Pay
+                                </Button>
+                              );
+                            })()}
                             <Button
                               variant="ghost"
                               size="sm"
@@ -950,6 +1169,183 @@ export function WorkersPage() {
         open={Boolean(statementSummary)}
         onOpenChange={(o) => !o && setStatementWorkerId(undefined)}
       />
+
+      {/* Owner Payroll Approval Modal */}
+      <Dialog open={payrollApproveOpen} onOpenChange={setPayrollApproveOpen}>
+        <DialogContent className="max-w-3xl">
+          <DialogHeader>
+            <DialogTitle>Owner Payroll Period Approval</DialogTitle>
+            <DialogDescription>
+              Select the payroll week and review worker attendance, calculated gross wages, and advance deductions. The server authoritatively validates and locks records upon approval.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-4">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+              <div>
+                <Label className="text-xs">Week Start Date *</Label>
+                <Input
+                  type="date"
+                  value={payrollWeekStart}
+                  onChange={(e) => setPayrollWeekStart(e.target.value)}
+                  className="mt-1"
+                />
+              </div>
+              <div>
+                <Label className="text-xs">Week End Date *</Label>
+                <Input
+                  type="date"
+                  value={payrollWeekEnd}
+                  onChange={(e) => setPayrollWeekEnd(e.target.value)}
+                  className="mt-1"
+                />
+              </div>
+              <div>
+                <Label className="text-xs">Filter Site / Project</Label>
+                <Select value={payrollProjectId} onValueChange={setPayrollProjectId}>
+                  <SelectTrigger className="mt-1">
+                    <SelectValue placeholder="All Sites" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">All Sites</SelectItem>
+                    {projects.map((p) => (
+                      <SelectItem key={p.id} value={p.id}>
+                        {p.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+
+            <div className="rounded-md border border-slate-200 overflow-hidden">
+              <Table>
+                <TableHeader>
+                  <TableRow className="bg-slate-50">
+                    <TableHead>Worker</TableHead>
+                    <TableHead className="text-right">Worked Units</TableHead>
+                    <TableHead className="text-right">Gross Preview</TableHead>
+                    <TableHead className="text-right">Advances</TableHead>
+                    <TableHead className="text-right">Net Preview</TableHead>
+                    <TableHead className="text-right">Status</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {payrollPreviewWorkers.length === 0 ? (
+                    <TableRow>
+                      <TableCell colSpan={6} className="text-center text-xs text-slate-500 py-6">
+                        No active workers found for selected site.
+                      </TableCell>
+                    </TableRow>
+                  ) : (
+                    payrollPreviewWorkers.map(({ worker, isApproved, isPaid, summary }) => (
+                      <TableRow key={worker.id}>
+                        <TableCell>
+                          <p className="font-medium text-slate-900">{worker.name}</p>
+                          <p className="text-xs text-slate-500">{worker.role}</p>
+                        </TableCell>
+                        <TableCell className="text-right font-mono text-xs tabular-nums">
+                          {summary.totalUnits} u
+                        </TableCell>
+                        <TableCell className="text-right font-mono text-xs tabular-nums">
+                          {formatINR(summary.grossWages)}
+                        </TableCell>
+                        <TableCell className="text-right font-mono text-xs text-amber-700 tabular-nums">
+                          {formatINR(summary.approvedDeductions)}
+                        </TableCell>
+                        <TableCell className="text-right font-mono text-xs font-semibold tabular-nums">
+                          {formatINR(summary.netPayable)}
+                        </TableCell>
+                        <TableCell className="text-right">
+                          <Badge variant={isPaid ? 'success' : isApproved ? 'info' : 'warning'}>
+                            {isPaid ? 'Paid' : isApproved ? 'Approved' : 'Pending'}
+                          </Badge>
+                        </TableCell>
+                      </TableRow>
+                    ))
+                  )}
+                </TableBody>
+              </Table>
+            </div>
+
+            <p className="text-[11px] text-slate-500 italic">
+              Notice: Authoritative wage calculations, advance locking, and duplicate prevention are executed atomically on the server.
+            </p>
+          </div>
+
+          <DialogFooter className="mt-4">
+            <Button variant="outline" onClick={() => setPayrollApproveOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              onClick={handleApprovePayrollPeriod}
+              disabled={isApproving || payrollPreviewWorkers.filter((w) => !w.isApproved).length === 0}
+              className="bg-[#C66A3D] hover:bg-[#b05c33] text-white"
+            >
+              {isApproving ? 'Approving...' : `Approve Payroll (${payrollPreviewWorkers.filter((w) => !w.isApproved).length} Workers)`}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Owner Mark Wage Paid Confirmation Dialog */}
+      <Dialog open={Boolean(payConfirmWage)} onOpenChange={(o) => !o && setPayConfirmWage(null)}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>Disburse &amp; Record Wage Settlement</DialogTitle>
+            <DialogDescription>
+              Confirm disbursement of approved wages to update worker balance and settlement records.
+            </DialogDescription>
+          </DialogHeader>
+
+          {payConfirmWage && (
+            <div className="space-y-3 py-2 text-sm">
+              <div className="rounded-lg bg-slate-50 p-3.5 space-y-2 border border-slate-200">
+                <div className="flex justify-between">
+                  <span className="text-xs text-slate-500">Worker</span>
+                  <span className="font-semibold text-slate-900">{payConfirmWage.worker?.name || payConfirmWage.workerId}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-xs text-slate-500">Payroll Period</span>
+                  <span className="font-mono text-xs text-slate-800">
+                    {payConfirmWage.weekStart ? String(payConfirmWage.weekStart).slice(0, 10) : ''} to{' '}
+                    {payConfirmWage.weekEnd ? String(payConfirmWage.weekEnd).slice(0, 10) : ''}
+                  </span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-xs text-slate-500">Gross Wage</span>
+                  <span className="font-mono text-xs text-slate-800">₹{Number(payConfirmWage.grossWage || 0).toLocaleString('en-IN')}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-xs text-slate-500">Advance Deductions</span>
+                  <span className="font-mono text-xs text-amber-700">-₹{Number(payConfirmWage.deductions || 0).toLocaleString('en-IN')}</span>
+                </div>
+                <div className="flex justify-between border-t border-slate-200 pt-2 font-semibold">
+                  <span>Net Payable Amount</span>
+                  <span className="font-mono text-base text-emerald-700">₹{Number(payConfirmWage.netWage || 0).toLocaleString('en-IN')}</span>
+                </div>
+              </div>
+
+              <div className="rounded border border-amber-200 bg-amber-50 p-2.5 text-[11px] text-amber-900">
+                <strong>Important:</strong> This action records that wages have been marked as paid to the worker. It updates BuildFlow internal project data. It does not transfer money through an external bank or UPI gateway.
+              </div>
+            </div>
+          )}
+
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setPayConfirmWage(null)}>
+              Cancel
+            </Button>
+            <Button
+              className="bg-emerald-700 hover:bg-emerald-800 text-white"
+              onClick={handleConfirmMarkPaid}
+              disabled={isMarkingPaid || payConfirmWage?.status === 'paid'}
+            >
+              {isMarkingPaid ? 'Recording...' : 'Confirm & Mark as Paid'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </PageContainer>
   );
 }

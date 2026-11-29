@@ -29,9 +29,29 @@ const supplierPaymentSchema = z.object({
   notes: z.string().optional(),
 });
 
+const supplierRateSchema = z.object({
+  supplierId: z.string().min(1, 'Supplier ID is required'),
+  materialId: z.string().optional().nullable(),
+  materialName: z.string().min(1, 'Material name is required'),
+  category: z.string().optional().nullable(),
+  rate: z.coerce.number().positive('Rate must be greater than 0'),
+  unit: z.string().min(1, 'Unit is required'),
+  rateDate: z.string().optional().nullable(),
+  projectId: z.string().optional().nullable(),
+  location: z.string().optional().nullable(),
+  notes: z.string().optional().nullable(),
+  attachmentUrl: z.string().optional().nullable(),
+});
+
 // GET /api/v1/suppliers
 router.get('/', async (req: Request, res: Response) => {
   try {
+    const { role } = req.user!;
+    if (role === 'client' || role === 'worker') {
+      res.status(403).json({ error: 'Forbidden: Access to supplier directory is not permitted' });
+      return;
+    }
+
     const { search, category, page = '1', limit = '20' } = req.query as Record<string, string>;
     const skip = (parseInt(page) - 1) * parseInt(limit);
     const take = parseInt(limit);
@@ -82,6 +102,221 @@ router.post(
   }
 );
 
+// ─── SUPPLIER RATE HISTORY & COMPARISON ─────────────────────────────────────
+
+// GET /api/v1/suppliers/rates/compare
+router.get('/rates/compare', async (req: Request, res: Response) => {
+  try {
+    const { role } = req.user!;
+    if (role === 'client' || role === 'worker') {
+      res.status(403).json({ error: 'Forbidden: Access to supplier rates is not permitted' });
+      return;
+    }
+
+    const { materialName, unit } = req.query as Record<string, string>;
+
+    const where: Record<string, unknown> = {};
+    if (materialName) {
+      where.materialName = { contains: materialName, mode: 'insensitive' };
+    }
+    if (unit) {
+      where.unit = { equals: unit, mode: 'insensitive' };
+    }
+
+    const rates = await prisma.supplierRate.findMany({
+      where,
+      include: {
+        supplier: { select: { id: true, name: true, phone: true } },
+        project: { select: { id: true, name: true } },
+      },
+      orderBy: { rateDate: 'desc' },
+    });
+
+    // Group rates by normalized material and unit
+    const materialGroups = new Map<string, typeof rates>();
+    for (const r of rates) {
+      const key = `${r.materialName.toLowerCase().trim()}|${r.unit.toLowerCase().trim()}`;
+      if (!materialGroups.has(key)) {
+        materialGroups.set(key, []);
+      }
+      materialGroups.get(key)!.push(r);
+    }
+
+    const comparisons = Array.from(materialGroups.entries()).map(([key, groupRates]) => {
+      const [matName, matUnit] = key.split('|');
+
+      // Sort by date descending so the latest quote per supplier is guaranteed first
+      groupRates.sort((a, b) => new Date(b.rateDate).getTime() - new Date(a.rateDate).getTime());
+
+      // Group by supplier to find latest quote
+      const supplierMap = new Map<string, (typeof rates)[0]>();
+      for (const r of groupRates) {
+        if (!supplierMap.has(r.supplierId)) {
+          supplierMap.set(r.supplierId, r);
+        }
+      }
+
+      const latestPerSupplier = Array.from(supplierMap.values()).map((r) => ({
+        supplierId: r.supplierId,
+        supplierName: r.supplier.name,
+        supplierPhone: r.supplier.phone,
+        rate: Number(r.rate),
+        unit: r.unit,
+        rateDate: r.rateDate,
+        projectId: r.projectId,
+        projectName: r.project?.name || null,
+        location: r.location,
+        notes: r.notes,
+        attachmentUrl: r.attachmentUrl,
+      }));
+
+      const numRates = latestPerSupplier.map((s) => s.rate);
+      const minRate = numRates.length ? Math.min(...numRates) : 0;
+      const maxRate = numRates.length ? Math.max(...numRates) : 0;
+      const avgRate = numRates.length
+        ? Math.round((numRates.reduce((a, b) => a + b, 0) / numRates.length) * 100) / 100
+        : 0;
+
+      const lowestSupplier = latestPerSupplier.find((s) => s.rate === minRate) || null;
+      const highestSupplier = latestPerSupplier.find((s) => s.rate === maxRate) || null;
+
+      const history = groupRates.map((r) => ({
+        id: r.id,
+        supplierId: r.supplierId,
+        supplierName: r.supplier.name,
+        rate: Number(r.rate),
+        unit: r.unit,
+        rateDate: r.rateDate,
+        projectId: r.projectId,
+        projectName: r.project?.name || null,
+        location: r.location,
+        notes: r.notes,
+        attachmentUrl: r.attachmentUrl,
+      }));
+
+      return {
+        materialName: groupRates[0].materialName,
+        category: groupRates[0].category,
+        unit: groupRates[0].unit,
+        suppliersCount: latestPerSupplier.length,
+        minRate,
+        maxRate,
+        avgRate,
+        lowestSupplier,
+        highestSupplier,
+        suppliers: latestPerSupplier.sort((a, b) => a.rate - b.rate),
+        history,
+      };
+    });
+
+    res.json({ comparisons });
+  } catch (err) {
+    console.error('[suppliers/rates/compare]', err);
+    res.status(500).json({ error: 'Failed to compare supplier rates' });
+  }
+});
+
+// GET /api/v1/suppliers/rates
+router.get('/rates', async (req: Request, res: Response) => {
+  try {
+    const { role } = req.user!;
+    if (role === 'client' || role === 'worker') {
+      res.status(403).json({ error: 'Forbidden: Access to supplier rates is not permitted' });
+      return;
+    }
+
+    const {
+      supplierId,
+      materialName,
+      category,
+      unit,
+      projectId,
+      page = '1',
+      limit = '50',
+    } = req.query as Record<string, string>;
+
+    const skip = (parseInt(page, 10) - 1) * parseInt(limit, 10);
+    const take = parseInt(limit, 10);
+
+    const where: Record<string, unknown> = {};
+    if (supplierId) where.supplierId = supplierId;
+    if (projectId) where.projectId = projectId;
+    if (category) where.category = category;
+    if (unit) where.unit = { equals: unit, mode: 'insensitive' };
+    if (materialName) {
+      where.materialName = { contains: materialName, mode: 'insensitive' };
+    }
+
+    const [rates, total] = await Promise.all([
+      prisma.supplierRate.findMany({
+        where,
+        skip,
+        take,
+        include: {
+          supplier: { select: { id: true, name: true, phone: true } },
+          project: { select: { id: true, name: true } },
+        },
+        orderBy: { rateDate: 'desc' },
+      }),
+      prisma.supplierRate.count({ where }),
+    ]);
+
+    res.json({ rates, total });
+  } catch (err) {
+    console.error('[suppliers/rates/GET]', err);
+    res.status(500).json({ error: 'Failed to fetch supplier rates' });
+  }
+});
+
+// POST /api/v1/suppliers/rates
+router.post(
+  '/rates',
+  authorize('owner', 'admin', 'supervisor'),
+  validate(supplierRateSchema),
+  async (req: Request, res: Response) => {
+    try {
+      const {
+        supplierId,
+        materialId,
+        materialName,
+        category,
+        rate,
+        unit,
+        rateDate,
+        projectId,
+        location,
+        notes,
+        attachmentUrl,
+      } = req.body;
+
+      const createdRate = await prisma.supplierRate.create({
+        data: {
+          supplierId,
+          materialId: materialId || null,
+          materialName: materialName.trim(),
+          category: category?.trim() || null,
+          rate: Number(rate),
+          unit: unit.trim(),
+          rateDate: rateDate ? new Date(rateDate) : new Date(),
+          projectId: projectId || null,
+          location: location?.trim() || null,
+          notes: notes?.trim() || null,
+          attachmentUrl: attachmentUrl?.trim() || null,
+        },
+        include: {
+          supplier: { select: { id: true, name: true } },
+          project: { select: { id: true, name: true } },
+        },
+      });
+
+      res.status(201).json({ rate: createdRate });
+    } catch (err) {
+      console.error('[suppliers/rates/POST]', err);
+      res.status(500).json({ error: 'Failed to record supplier rate' });
+    }
+  }
+);
+
 // PATCH /api/v1/suppliers/:id
 router.patch(
   '/:id',
@@ -100,6 +335,40 @@ router.patch(
     }
   }
 );
+
+// GET /api/v1/suppliers/payments
+router.get('/payments', async (req: Request, res: Response) => {
+  try {
+    const { role } = req.user!;
+    if (role === 'client' || role === 'worker') {
+      res.status(403).json({ error: 'Forbidden: Access to supplier payments is not permitted' });
+      return;
+    }
+
+    const { supplierId, page = '1', limit = '50' } = req.query as Record<string, string>;
+    const skip = (parseInt(page) - 1) * parseInt(limit);
+    const take = parseInt(limit);
+
+    const where: Record<string, unknown> = {};
+    if (supplierId) where.supplierId = supplierId;
+
+    const [payments, total] = await Promise.all([
+      prisma.supplierPayment.findMany({
+        where,
+        skip,
+        take,
+        include: { supplier: { select: { id: true, name: true } } },
+        orderBy: { date: 'desc' },
+      }),
+      prisma.supplierPayment.count({ where }),
+    ]);
+
+    res.json({ payments, total });
+  } catch (err) {
+    console.error('[suppliers/payments/GET]', err);
+    res.status(500).json({ error: 'Failed to fetch supplier payments' });
+  }
+});
 
 // POST /api/v1/suppliers/payments
 router.post(

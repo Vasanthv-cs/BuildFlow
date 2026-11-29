@@ -61,6 +61,8 @@ export function WageConfigPage() {
   const [editingRole, setEditingRole] = useState<RoleWageConfig | null>(null);
   const [roleRateInput, setRoleRateInput] = useState('');
   const [roleRateError, setRoleRateError] = useState('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [configNotice, setConfigNotice] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
 
   // Shift rule modal
   const [shiftDialogOpen, setShiftDialogOpen] = useState(false);
@@ -100,7 +102,7 @@ export function WageConfigPage() {
     setRoleRateError('');
   };
 
-  const handleSaveRoleRate = (e: React.FormEvent) => {
+  const handleSaveRoleRate = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingRole) return;
     const numeric = Number(roleRateInput);
@@ -108,12 +110,24 @@ export function WageConfigPage() {
       setRoleRateError('Enter a valid daily salary amount of ₹100 or above.');
       return;
     }
-    updateRoleWageConfig(
-      editingRole.role,
-      numeric,
-      currentUser?.fullName ?? 'Owner',
-    );
-    setEditingRole(null);
+    setIsSubmitting(true);
+    setRoleRateError('');
+    try {
+      await updateRoleWageConfig(
+        editingRole.role,
+        numeric,
+        currentUser?.fullName ?? 'Owner',
+      );
+      setConfigNotice({
+        type: 'success',
+        message: `Successfully updated default daily salary for ${editingRole.role} to ₹${numeric.toLocaleString('en-IN')}/day.`,
+      });
+      setEditingRole(null);
+    } catch (err: any) {
+      setRoleRateError(err?.message || 'Failed to update role wage configuration.');
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   const openAddShift = () => {
@@ -144,7 +158,7 @@ export function WageConfigPage() {
     setShiftDialogOpen(true);
   };
 
-  const handleSaveShift = (e: React.FormEvent) => {
+  const handleSaveShift = async (e: React.FormEvent) => {
     e.preventDefault();
     setSError('');
     if (sName.trim().length < 2) {
@@ -180,12 +194,30 @@ export function WageConfigPage() {
       description: sDesc.trim(),
     };
 
-    if (editingShift) {
-      updateShiftRule(editingShift.id, payload);
-    } else {
-      addShiftRule(payload);
+    setIsSubmitting(true);
+    try {
+      if (editingShift) {
+        await updateShiftRule(editingShift.id, payload);
+        setConfigNotice({ type: 'success', message: `Shift rule '${payload.name}' updated successfully.` });
+      } else {
+        await addShiftRule(payload);
+        setConfigNotice({ type: 'success', message: `Shift rule '${payload.name}' created successfully.` });
+      }
+      setShiftDialogOpen(false);
+    } catch (err: any) {
+      setSError(err?.message || 'Failed to save shift rule.');
+    } finally {
+      setIsSubmitting(false);
     }
-    setShiftDialogOpen(false);
+  };
+
+  const handleToggleShiftActive = async (ruleId: string) => {
+    try {
+      await toggleShiftRuleActive(ruleId);
+      setConfigNotice({ type: 'success', message: 'Shift rule status toggled successfully.' });
+    } catch (err: any) {
+      setConfigNotice({ type: 'error', message: err?.message || 'Failed to toggle shift rule status.' });
+    }
   };
 
   return (
@@ -214,6 +246,21 @@ export function WageConfigPage() {
           </>
         }
       />
+
+      {configNotice && (
+        <div
+          className={`mb-5 rounded-lg p-3 text-xs font-medium flex items-center justify-between ${
+            configNotice.type === 'success'
+              ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+              : 'bg-red-50 text-red-800 border border-red-200'
+          }`}
+        >
+          <span>{configNotice.message}</span>
+          <Button variant="ghost" size="sm" onClick={() => setConfigNotice(null)}>
+            Dismiss
+          </Button>
+        </div>
+      )}
 
       <div className="space-y-6">
         {/* 1. Role-Based Default Daily Salaries */}
@@ -369,7 +416,7 @@ export function WageConfigPage() {
                           <Button
                             variant="ghost"
                             size="icon"
-                            onClick={() => toggleShiftRuleActive(rule.id)}
+                            onClick={() => handleToggleShiftActive(rule.id)}
                             title={rule.active ? 'Disable rule' : 'Enable rule'}
                           >
                             <Power className="h-3.5 w-3.5 text-slate-500" />

@@ -386,7 +386,7 @@ export function DailyAttendancePage() {
     setFeedbackBanner(null);
   };
 
-  const handlePersist = (submissionStatus: AttendanceSubmissionStatus) => {
+  const handlePersist = async (submissionStatus: AttendanceSubmissionStatus) => {
     if (summary.errorCount > 0) {
       setFeedbackBanner({
         type: 'error',
@@ -416,14 +416,21 @@ export function DailyAttendancePage() {
         submittedAt: `${selectedDate} 18:10`,
       }));
 
-    upsertAttendanceEntries(entries);
-    setFeedbackBanner({
-      type: 'success',
-      message:
-        submissionStatus === 'Draft'
-          ? `Saved draft attendance for ${entries.length} worker(s) on ${formatIndianDate(selectedDate)}.`
-          : `Submitted daily attendance for ${entries.length} worker(s) (${formatINR(summary.totalWage)} total wages).`,
-    });
+    try {
+      await upsertAttendanceEntries(entries);
+      setFeedbackBanner({
+        type: 'success',
+        message:
+          submissionStatus === 'Draft'
+            ? `Saved draft attendance for ${entries.length} worker(s) on ${formatIndianDate(selectedDate)}.`
+            : `Submitted daily attendance for ${entries.length} worker(s) (${formatINR(summary.totalWage)} total wages).`,
+      });
+    } catch (err: any) {
+      setFeedbackBanner({
+        type: 'error',
+        message: `Failed to save attendance: ${err.message || 'Error occurred'}`,
+      });
+    }
   };
 
   const handleAddMultiSiteWorker = () => {

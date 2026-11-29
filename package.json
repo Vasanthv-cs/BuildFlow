@@ -17,8 +17,11 @@
     "server:start": "node dist/server/index.js",
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate dev",
+    "db:deploy": "prisma migrate deploy",
+    "db:status": "prisma migrate status",
     "db:seed": "tsx prisma/seed.ts",
-    "db:studio": "prisma studio"
+    "db:studio": "prisma studio",
+    "create:owner": "tsx scripts/create-owner.ts"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",
@@ -30,6 +33,7 @@
     "@radix-ui/react-separator": "^1.2.0",
     "@radix-ui/react-slot": "^1.5.0",
     "@radix-ui/react-tabs": "^1.2.1",
+    "@supabase/supabase-js": "^2.119.2",
     "@tailwindcss/vite": "^4.3.3",
     "@vitejs/plugin-react": "^6.1.1",
     "bcryptjs": "^3.0.3",
@@ -44,6 +48,7 @@
     "jsonwebtoken": "^9.0.3",
     "lucide-react": "^0.546.0",
     "motion": "^12.23.24",
+    "multer": "^2.5.0",
     "prisma": "^6.4.1",
     "react": "^19.0.1",
     "react-dom": "^19.0.1",
@@ -55,7 +60,6 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@supabase/supabase-js": "^2.119.2",
     "@types/bcryptjs": "^2.4.6",
     "@types/cookie-parser": "^1.4.10",
     "@types/cors": "^2.8.19",
@@ -68,7 +72,6 @@
     "@types/supertest": "^7.2.1",
     "autoprefixer": "^10.4.21",
     "esbuild": "^0.25.0",
-    "multer": "^2.5.0",
     "supertest": "^7.3.2",
     "tailwindcss": "^4.3.3",
     "tsx": "^4.21.0",

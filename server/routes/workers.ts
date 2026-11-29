@@ -25,6 +25,13 @@ const workerSchema = z.object({
 router.get('/', async (req: Request, res: Response) => {
   try {
     const { role, userId } = req.user!;
+
+    // Clients cannot access internal workforce directories
+    if (role === 'client') {
+      res.status(403).json({ error: 'Forbidden: Clients cannot access workforce directories' });
+      return;
+    }
+
     const { search, page = '1', limit = '20' } = req.query as Record<string, string>;
     const skip = (parseInt(page) - 1) * parseInt(limit);
     const take = parseInt(limit);
@@ -73,6 +80,12 @@ router.get('/', async (req: Request, res: Response) => {
 router.get('/:id', async (req: Request, res: Response) => {
   try {
     const { role, userId } = req.user!;
+
+    // Clients cannot access individual worker details
+    if (role === 'client') {
+      res.status(403).json({ error: 'Forbidden: Clients cannot access worker details' });
+      return;
+    }
 
     const worker = await prisma.worker.findUnique({
       where: { id: req.params.id },

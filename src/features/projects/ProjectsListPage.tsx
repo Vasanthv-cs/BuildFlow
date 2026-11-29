@@ -63,9 +63,18 @@ type ViewMode = 'table' | 'cards';
 type StartDateFilter = 'all' | 'q2_2026' | 'q3_2026' | 'q4_2026_plus';
 
 export function ProjectsListPage() {
-  const { projects, payments, expenses, activities, createProject, updateProject } =
-    useBuildFlow();
-  const { assignProjectToSupervisor } = useAuth();
+  const {
+    projects,
+    payments,
+    expenses,
+    activities,
+    createProject,
+    updateProject,
+    projectsLoading,
+    projectsError,
+    refreshProjects,
+  } = useBuildFlow();
+  const { assignProjectToSupervisor, permissions } = useAuth();
   const navigate = useNavigate();
 
   const [searchQuery, setSearchQuery] = useState('');
@@ -190,12 +199,24 @@ export function ProjectsListPage() {
       title="Projects"
       description="Architectural construction records, site progress documentation, built-up specifications, and contract receivables."
       actions={
-        <Button onClick={openCreateDialog}>
-          <Plus className="h-4 w-4" />
-          <span>Create Project</span>
-        </Button>
+        permissions.canCreateProject ? (
+          <Button onClick={openCreateDialog}>
+            <Plus className="h-4 w-4" />
+            <span>Create Project</span>
+          </Button>
+        ) : undefined
       }
     >
+      {/* Backend Synchronization Error Banner */}
+      {projectsError && (
+        <div className="mb-6 flex items-center justify-between rounded border border-red-200 bg-red-50 p-4 text-xs text-red-800">
+          <span>Failed to synchronize projects with backend: {projectsError}</span>
+          <Button variant="outline" size="sm" onClick={() => refreshProjects()}>
+            Retry Connection
+          </Button>
+        </div>
+      )}
+
       {/* Structured Architectural Summary Strip */}
       <div className="mb-6 grid grid-cols-2 divide-y divide-[#E6E0D5] rounded-[6px] border border-[#D8D1C5] bg-[#FFFFFF] sm:divide-y-0 lg:grid-cols-4 lg:divide-x">
         <div className="px-5 py-4">
@@ -333,7 +354,11 @@ export function ProjectsListPage() {
       </Card>
 
       {/* Main Content */}
-      {filteredProjects.length === 0 ? (
+      {projectsLoading && projects.length === 0 ? (
+        <Card className="p-12 text-center text-[#77766F] font-mono">
+          Loading project dossiers from backend server...
+        </Card>
+      ) : filteredProjects.length === 0 ? (
         <EmptyState
           icon={Building2}
           title="No matching projects found"
@@ -598,12 +623,12 @@ export function ProjectsListPage() {
         open={dialogOpen}
         onOpenChange={setDialogOpen}
         initialProject={editingProject}
-        onSubmit={(values) => {
+        onSubmit={async (values) => {
           if (editingProject) {
-            updateProject(editingProject.id, values);
+            await updateProject(editingProject.id, values);
             assignProjectToSupervisor(editingProject.id, values.siteManager);
           } else {
-            const created = createProject(values);
+            const created = await createProject(values);
             assignProjectToSupervisor(created.id, values.siteManager);
             navigate(`/projects/${created.id}`);
           }

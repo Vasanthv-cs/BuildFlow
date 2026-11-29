@@ -75,6 +75,9 @@ export function DashboardPage() {
     attendanceRecords,
     progressReports,
     siteUploads,
+    purchaseOrders,
+    computedCatalogueStock,
+    projectsLoading,
   } = useBuildFlow();
 
   const [selectedProjectId, setSelectedProjectId] = useState<string>('all');
@@ -255,18 +258,18 @@ export function DashboardPage() {
         linkTo: `/projects/${m.projectId}`,
       }));
 
-    const lowStock = materials
-      .filter((m) => projectFilter(m.projectId) && m.currentStock < m.reorderLevel)
+    const lowStock = computedCatalogueStock
+      .filter((m) => m.isLowStock)
       .map((m) => ({
-        id: `alert-stock-${m.id}`,
+        id: `alert-stock-${m.material.id}`,
         category: 'stock' as const,
         severity: 'amber' as const,
-        projectId: m.projectId,
-        projectName: projectMap.get(m.projectId)?.name ?? 'Site',
-        title: `Low stock: ${m.name}`,
-        detail: `${m.currentStock} ${m.unit} remaining (reorder ${m.reorderLevel} ${m.unit})`,
-        meta: `Updated ${formatIndianDate(m.lastUpdated)}`,
-        linkTo: `/projects/${m.projectId}`,
+        projectId: selectedProjectId !== 'all' ? selectedProjectId : projects[0]?.id ?? 'proj-1',
+        projectName: 'Central Yard & Inventory',
+        title: `Low stock: ${m.material.name}`,
+        detail: `${m.currentStock} ${m.material.unit} remaining (reorder at ${m.material.reorderPoint} ${m.material.unit})`,
+        meta: `Min stock: ${m.material.minimumStock} ${m.material.unit}`,
+        linkTo: '/materials',
       }));
 
     const pendingSupplierBills = expenses
@@ -298,7 +301,7 @@ export function DashboardPage() {
       suppliers: pendingSupplierBills,
     };
   }, [
-    materials,
+    computedCatalogueStock,
     payments,
     expenses,
     milestones,
@@ -306,6 +309,7 @@ export function DashboardPage() {
     siteUploads,
     selectedProjectId,
     projectMap,
+    projects,
   ]);
 
   const activeAlerts = alerts[alertTab];
@@ -331,8 +335,8 @@ export function DashboardPage() {
         projectFilter(r.projectId) &&
         r.submissionStatus !== 'Verified'
     ).length;
-    const pendingDeliveries = deliveries.filter(
-      (d) => projectFilter(d.projectId) && d.status !== 'Delivered'
+    const pendingOrders = purchaseOrders.filter(
+      (d) => projectFilter(d.projectId) && d.status !== 'Delivered' && d.status !== 'Cancelled'
     );
 
     return {
@@ -341,12 +345,12 @@ export function DashboardPage() {
       pendingWagesTotal,
       weeklyPayrollEstimate,
       pendingAttendanceCount,
-      pendingDeliveriesCount: pendingDeliveries.length,
-      delayedDeliveriesCount: pendingDeliveries.filter(
-        (d) => d.status === 'Delayed'
+      pendingDeliveriesCount: pendingOrders.length,
+      delayedDeliveriesCount: pendingOrders.filter(
+        (d) => d.status === 'Ordered' && d.expectedDeliveryDate < new Date().toISOString().slice(0, 10)
       ).length,
     };
-  }, [workers, attendanceRecords, deliveries, selectedProjectId]);
+  }, [workers, attendanceRecords, purchaseOrders, selectedProjectId]);
 
   const getActivityIcon = (type: string) => {
     switch (type) {
@@ -509,7 +513,22 @@ export function DashboardPage() {
         </div>
 
         <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
-          {filteredProjects.map((project, idx) => {
+          {projectsLoading && projects.length === 0 ? (
+            <Card className="col-span-full p-12 text-center text-[#77766F] font-mono">
+              Loading active site operations from database...
+            </Card>
+          ) : filteredProjects.length === 0 ? (
+            <div className="col-span-full">
+              <EmptyState
+                icon={HardHat}
+                title="No active projects found"
+                description="Create your first construction project to begin tracking site operations, materials, and expenses."
+                actionLabel="Go to Projects"
+                onAction={() => window.location.assign('/projects')}
+              />
+            </div>
+          ) : (
+            filteredProjects.map((project, idx) => {
             const received = payments
               .filter((p) => p.projectId === project.id && p.status === 'Received')
               .reduce((sum, p) => sum + p.amount, 0);
@@ -606,7 +625,7 @@ export function DashboardPage() {
                 </div>
               </Card>
             );
-          })}
+          }))}
         </div>
       </section>
 

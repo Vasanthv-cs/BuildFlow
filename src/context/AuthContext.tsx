@@ -9,6 +9,17 @@ import { authApi, ApiError } from '@/src/services/apiClient';
 
 const STORAGE_KEY = 'buildflow_demo_auth_user_id';
 
+// Explicit development-only configuration:
+// Demo mode is strictly disabled in production builds (import.meta.env.PROD).
+// In development, it requires VITE_ENABLE_DEMO_AUTH === 'true'.
+export const isDemoAuthEnabled = (): boolean => {
+  if (typeof import.meta !== 'undefined' && import.meta.env) {
+    if (import.meta.env.PROD) return false;
+    return import.meta.env.VITE_ENABLE_DEMO_AUTH === 'true';
+  }
+  return false;
+};
+
 function clientCredentialToAuthUser(cred: ClientCredentialAccount): AuthUser {
   const parts = cred.customerName.trim().split(/\s+/);
   const initials =
@@ -67,6 +78,7 @@ interface AuthContextValue {
   loginWithCredentials: (
     username: string,
     password: string,
+    rememberMe?: boolean,
   ) => Promise<{ ok: boolean; user?: AuthUser; error?: string }>;
   switchRole: (role: AppRole) => AuthUser | null;
   logout: () => void;
@@ -92,8 +104,11 @@ function loadInitialUser(): AuthUser | null {
   } catch {
     // Ignore storage access restrictions
   }
-  // Default to Owner demo account so existing views load immediately
-  return DEMO_USERS[0];
+  // In development with explicit demo mode enabled, default to owner demo account; otherwise require login
+  if (isDemoAuthEnabled()) {
+    return DEMO_USERS[0];
+  }
+  return null;
 }
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
@@ -111,6 +126,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const loginAsDemoUser = useCallback(
     (userId: string): AuthUser | null => {
+      if (!isDemoAuthEnabled()) {
+        console.warn('[Auth] Demo login is disabled in this environment.');
+        return null;
+      }
       const found =
         registeredUsers.find((u) => u.id === userId) ??
         DEMO_USERS.find((u) => u.id === userId) ??
@@ -246,6 +265,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     async (
       username: string,
       password: string,
+      rememberMe?: boolean,
     ): Promise<{ ok: boolean; user?: AuthUser; error?: string }> => {
       const normalized = username.trim().toLowerCase();
       if (!normalized || !password.trim()) {
@@ -263,7 +283,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         (normalized.includes('@') ? normalized : `${normalized}@buildflow.app`);
 
       try {
-        const res = await authApi.login({ email: emailCandidate, password });
+        const res = await authApi.login({ email: emailCandidate, password, rememberMe });
         if (res?.user) {
           const authUser: AuthUser = matched
             ? matched
@@ -282,29 +302,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           return { ok: true, user: authUser };
         }
       } catch (err: any) {
+        // Report clear error on failure; NEVER silently authenticate or fallback to demo session
         if (err instanceof ApiError && err.status === 401) {
           return { ok: false, error: 'Invalid email or password.' };
         }
-        // Fallback to local demo credentials if server is not reachable
-        if (matched) {
-          persistUser(matched);
-          return { ok: true, user: matched };
-        }
         return {
           ok: false,
-          error: err.message || 'Unable to connect to authentication server.',
+          error: err.message || 'Unable to connect to authentication server. Please check your connection.',
         };
-      }
-
-      if (matched) {
-        persistUser(matched);
-        return { ok: true, user: matched };
       }
 
       return {
         ok: false,
-        error:
-          'Account not found. Use one of the demo usernames or click a quick-sign-in role card below.',
+        error: 'Invalid credentials or unable to sign in.',
       };
     },
     [registeredUsers, persistUser],
@@ -312,6 +322,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const switchRole = useCallback(
     (role: AppRole): AuthUser | null => {
+      if (!isDemoAuthEnabled()) {
+        console.warn('[Auth] Role switching demo mode is disabled in this environment.');
+        return null;
+      }
       const target =
         registeredUsers.find((u) => u.role === role) ??
         DEMO_USERS.find((u) => u.role === role) ??

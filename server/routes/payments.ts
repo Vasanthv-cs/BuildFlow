@@ -23,6 +23,11 @@ const paymentSchema = z.object({
 router.get('/', async (req: Request, res: Response) => {
   try {
     const { role, userId } = req.user!;
+    if (role === 'worker') {
+      res.status(403).json({ error: 'Forbidden: Workers cannot access client payments' });
+      return;
+    }
+
     const { projectId, clientId, status, page = '1', limit = '20' } =
       req.query as Record<string, string>;
 
@@ -41,6 +46,8 @@ router.get('/', async (req: Request, res: Response) => {
         res.json({ payments: [], total: 0 });
         return;
       }
+    } else if (role === 'supervisor') {
+      where.project = { assignments: { some: { userId } } };
     } else if (clientId) {
       where.clientId = clientId;
     }

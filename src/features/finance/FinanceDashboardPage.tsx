@@ -326,7 +326,7 @@ export function FinanceDashboardPage() {
         <Card className="xl:col-span-7">
           <CardHeader className="border-b border-[#F1F5F9]">
             <CardTitle>Recent Financial Transactions</CardTitle>
-            <CardDescription>Latest customer receipts and vendor/labour disbursements</CardDescription>
+            <CardDescription>Latest customer receipts and recorded site expenditures</CardDescription>
           </CardHeader>
           <CardContent className="p-0">
             <Table>

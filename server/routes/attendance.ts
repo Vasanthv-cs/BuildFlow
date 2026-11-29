@@ -35,6 +35,13 @@ const bulkAttendanceSchema = z.object({
 router.get('/', async (req: Request, res: Response) => {
   try {
     const { role, userId } = req.user!;
+
+    // Clients cannot access workforce attendance records
+    if (role === 'client') {
+      res.status(403).json({ error: 'Forbidden: Clients cannot access workforce attendance records' });
+      return;
+    }
+
     const { projectId, workerId, startDate, endDate, page = '1', limit = '50' } =
       req.query as Record<string, string>;
 
@@ -48,6 +55,11 @@ router.get('/', async (req: Request, res: Response) => {
         ...(startDate ? { gte: new Date(startDate) } : {}),
         ...(endDate ? { lte: new Date(endDate) } : {}),
       };
+    }
+
+    // Supervisors only see attendance for projects they are assigned to
+    if (role === 'supervisor') {
+      where.project = { assignments: { some: { userId } } };
     }
 
     // Workers can only see their own attendance
@@ -90,6 +102,24 @@ router.post(
   validate(attendanceSchema),
   async (req: Request, res: Response) => {
     try {
+      const { role, userId } = req.user!;
+
+      // Supervisors can only mark attendance on assigned projects
+      if (role === 'supervisor') {
+        const assignment = await prisma.projectAssignment.findUnique({
+          where: {
+            projectId_userId: {
+              projectId: req.body.projectId,
+              userId,
+            },
+          },
+        });
+        if (!assignment) {
+          res.status(403).json({ error: 'Forbidden: You are not assigned to this project' });
+          return;
+        }
+      }
+
       const record = await prisma.attendance.upsert({
         where: {
           workerId_projectId_date: {
@@ -133,7 +163,25 @@ router.post(
   validate(bulkAttendanceSchema),
   async (req: Request, res: Response) => {
     try {
+      const { role, userId } = req.user!;
       const { projectId, date, records } = req.body as z.infer<typeof bulkAttendanceSchema>;
+
+      // Supervisors can only mark attendance on assigned projects
+      if (role === 'supervisor') {
+        const assignment = await prisma.projectAssignment.findUnique({
+          where: {
+            projectId_userId: {
+              projectId,
+              userId,
+            },
+          },
+        });
+        if (!assignment) {
+          res.status(403).json({ error: 'Forbidden: You are not assigned to this project' });
+          return;
+        }
+      }
+
       const dateObj = new Date(date);
 
       const results = await prisma.$transaction(

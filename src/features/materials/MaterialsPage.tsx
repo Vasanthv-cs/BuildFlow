@@ -70,6 +70,9 @@ export function MaterialsPage() {
     computedCatalogueStock,
     stockMovements,
     purchaseOrders,
+    materialsLoading,
+    materialsError,
+    refreshMaterials,
     addCatalogueMaterial,
     recordStockMovement,
     createPurchaseOrder,
@@ -118,44 +121,52 @@ export function MaterialsPage() {
   const getMaterialName = (id: string) =>
     catalogueMaterials.find((m) => m.id === id)?.name ?? 'Material';
 
-  const handleMovementSubmit = (e: React.FormEvent) => {
+  const handleMovementSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const mat = catalogueMaterials.find((m) => m.id === mvMaterialId);
     const qty = Number(mvQty);
     if (!mat || !Number.isFinite(qty) || qty === 0) return;
 
-    recordStockMovement({
-      materialId: mat.id,
-      movementType: mvType,
-      quantity: mvType === 'Stock Adjustment' ? qty : Math.abs(qty),
-      unit: mat.unit,
-      unitCost: mvType === 'Purchase Receipt' ? Number(mvUnitCost) || mat.standardUnitCost : undefined,
-      date: mvDate,
-      projectId: mvProjectId || undefined,
-      targetProjectId: mvType === 'Transfer Between Projects' ? mvTargetProjectId : undefined,
-      notes: mvNotes.trim() || `${mvType} recorded`,
-      recordedBy: 'Site Storekeeper',
-    });
+    try {
+      await recordStockMovement({
+        materialId: mat.id,
+        movementType: mvType,
+        quantity: mvType === 'Stock Adjustment' ? qty : Math.abs(qty),
+        unit: mat.unit,
+        unitCost: mvType === 'Purchase Receipt' ? Number(mvUnitCost) || mat.standardUnitCost : undefined,
+        date: mvDate,
+        projectId: mvProjectId || undefined,
+        targetProjectId: mvType === 'Transfer Between Projects' ? mvTargetProjectId : undefined,
+        notes: mvNotes.trim() || `${mvType} recorded`,
+        recordedBy: 'Site Storekeeper',
+      });
 
-    setMovementOpen(false);
-    setMvQty('');
-    setMvNotes('');
+      setMovementOpen(false);
+      setMvQty('');
+      setMvNotes('');
+    } catch (err: any) {
+      console.error('Failed to record stock movement:', err);
+    }
   };
 
-  const handleAddMaterial = (e: React.FormEvent) => {
+  const handleAddMaterial = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!matName.trim()) return;
-    addCatalogueMaterial({
-      name: matName.trim(),
-      category: matCategory,
-      unit: matUnit.trim() || 'Units',
-      defaultSupplierId: matSupplierId,
-      minimumStock: Number(matMinStock) || 10,
-      reorderPoint: Number(matReorder) || 25,
-      standardUnitCost: Number(matCost) || 100,
-    });
-    setAddMatOpen(false);
-    setMatName('');
+    try {
+      await addCatalogueMaterial({
+        name: matName.trim(),
+        category: matCategory,
+        unit: matUnit.trim() || 'Units',
+        defaultSupplierId: matSupplierId,
+        minimumStock: Number(matMinStock) || 10,
+        reorderPoint: Number(matReorder) || 25,
+        standardUnitCost: Number(matCost) || 100,
+      });
+      setAddMatOpen(false);
+      setMatName('');
+    } catch (err: any) {
+      console.error('Failed to add material:', err);
+    }
   };
 
   return (
@@ -182,6 +193,19 @@ export function MaterialsPage() {
       />
 
       {/* Low Stock Alerts & Expected Deliveries Widgets */}
+      {materialsError && (
+        <div className="mb-4 flex items-center justify-between rounded-lg border border-destructive/20 bg-destructive/10 p-4 text-sm text-destructive">
+          <span>Failed to load materials from server: {materialsError}</span>
+          <Button variant="outline" size="sm" onClick={() => refreshMaterials()}>
+            Retry
+          </Button>
+        </div>
+      )}
+      {materialsLoading && (
+        <div className="mb-4 py-4 text-center text-sm text-muted-foreground">
+          Loading materials inventory from server...
+        </div>
+      )}
       <div className="mb-6 grid grid-cols-1 gap-5 lg:grid-cols-2">
         <Card>
           <CardHeader className="pb-3 border-b border-[#F1F5F9] flex flex-row items-center justify-between">

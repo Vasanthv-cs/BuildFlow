@@ -3,8 +3,10 @@ services:
     name: buildflow
     env: node
     plan: free
-    buildCommand: npm install --legacy-peer-deps && npm run db:generate && npm run server:build && npm run build
+    buildCommand: npm install --legacy-peer-deps && npm run db:generate && npm run build && npm run server:build
+    preDeployCommand: npx prisma migrate deploy
     startCommand: npm run server:start
+    healthCheckPath: /api/v1/health
     envVars:
       - key: NODE_ENV
         value: production
@@ -12,10 +14,14 @@ services:
         value: 10000
       - key: DATABASE_URL
         sync: false
+      - key: DIRECT_URL
+        sync: false
       - key: JWT_SECRET
         generateValue: true
       - key: COOKIE_SECRET
         generateValue: true
+      - key: CORS_ORIGIN
+        sync: false
       - key: SUPABASE_URL
         sync: false
       - key: SUPABASE_SERVICE_KEY

@@ -97,7 +97,27 @@ router.get('/:id', async (req: Request, res: Response) => {
     if (role === 'client') {
       const client = await prisma.client.findFirst({ where: { userId } });
       if (!client || project.clientId !== client.id) {
-        res.status(403).json({ error: 'Forbidden' });
+        res.status(403).json({ error: 'Forbidden: You do not have access to this project' });
+        return;
+      }
+      // Omit internal company expenses from client project view
+      const { expenses, ...sanitizedProject } = project;
+      res.json({ project: sanitizedProject });
+      return;
+    }
+
+    // Workers and supervisors can only access projects they are assigned to
+    if (role === 'worker' || role === 'supervisor') {
+      const assignment = await prisma.projectAssignment.findUnique({
+        where: {
+          projectId_userId: {
+            projectId: req.params.id,
+            userId,
+          },
+        },
+      });
+      if (!assignment) {
+        res.status(403).json({ error: 'Forbidden: You are not assigned to this project' });
         return;
       }
     }
@@ -140,6 +160,24 @@ router.patch(
   validate(updateProjectSchema),
   async (req: Request, res: Response) => {
     try {
+      const { role, userId } = req.user!;
+
+      // Supervisors can only update projects they are assigned to
+      if (role === 'supervisor') {
+        const assignment = await prisma.projectAssignment.findUnique({
+          where: {
+            projectId_userId: {
+              projectId: req.params.id,
+              userId,
+            },
+          },
+        });
+        if (!assignment) {
+          res.status(403).json({ error: 'Forbidden: You are not assigned to update this project' });
+          return;
+        }
+      }
+
       const project = await prisma.project.update({
         where: { id: req.params.id },
         data: {

@@ -33,6 +33,12 @@ const materialTxnSchema = z.object({
 // GET /api/v1/materials
 router.get('/', async (req: Request, res: Response) => {
   try {
+    const { role } = req.user!;
+    if (role === 'client' || role === 'worker') {
+      res.status(403).json({ error: 'Forbidden: Access to materials inventory is not permitted' });
+      return;
+    }
+
     const { search, category, page = '1', limit = '20' } = req.query as Record<string, string>;
     const skip = (parseInt(page) - 1) * parseInt(limit);
     const take = parseInt(limit);
@@ -67,6 +73,12 @@ router.get('/', async (req: Request, res: Response) => {
 // GET /api/v1/materials/:id/transactions
 router.get('/:id/transactions', async (req: Request, res: Response) => {
   try {
+    const { role } = req.user!;
+    if (role === 'client' || role === 'worker') {
+      res.status(403).json({ error: 'Forbidden: Access to materials inventory is not permitted' });
+      return;
+    }
+
     const { page = '1', limit = '30' } = req.query as Record<string, string>;
     const skip = (parseInt(page) - 1) * parseInt(limit);
 
@@ -105,15 +117,80 @@ router.post(
 );
 
 // POST /api/v1/materials/transactions (ledger entry)
+// Enforces atomic concurrency-safe decrement and prevents negative stock
 router.post(
   '/transactions',
   authorize('owner', 'admin', 'supervisor'),
   validate(materialTxnSchema),
   async (req: Request, res: Response) => {
     try {
-      const { materialId, quantity, type, unitCost, totalCost, date, ...rest } = req.body as z.infer<typeof materialTxnSchema>;
+      const { role, userId } = req.user!;
+      const { materialId, quantity, type, unitCost, totalCost, date, ...rest } =
+        req.body as z.infer<typeof materialTxnSchema>;
+
+      if (role === 'supervisor' && rest.projectId) {
+        const assignment = await prisma.projectAssignment.findUnique({
+          where: {
+            projectId_userId: {
+              projectId: rest.projectId,
+              userId,
+            },
+          },
+        });
+        if (!assignment) {
+          res.status(403).json({ error: 'Forbidden: You are not assigned to this project' });
+          return;
+        }
+      }
+
+      const qty = parseFloat(quantity);
+      if (isNaN(qty) || qty <= 0) {
+        res.status(400).json({ error: 'Quantity must be a positive number' });
+        return;
+      }
 
       const result = await prisma.$transaction(async (tx: any) => {
+        // Concurrency-safe stock update:
+        // For consumption/adjustment (stock reduction), conditionally decrement ONLY if currentStock >= qty
+        if (type === 'consumption' || type === 'adjustment') {
+          const updateResult = await tx.material.updateMany({
+            where: {
+              id: materialId,
+              currentStock: { gte: qty },
+            },
+            data: {
+              currentStock: { decrement: qty },
+            },
+          });
+
+          if (updateResult.count === 0) {
+            // Check if material exists or stock was insufficient
+            const mat = await tx.material.findUnique({ where: { id: materialId } });
+            if (!mat) {
+              const notFoundErr = new Error('MATERIAL_NOT_FOUND');
+              (notFoundErr as any).status = 404;
+              throw notFoundErr;
+            }
+            const current = parseFloat(mat.currentStock?.toString() ?? '0');
+            const stockErr = new Error(`Insufficient stock: Requested ${qty}, available ${current}`);
+            (stockErr as any).status = 409;
+            throw stockErr;
+          }
+        } else {
+          // Purchase or return (stock addition)
+          const mat = await tx.material.findUnique({ where: { id: materialId } });
+          if (!mat) {
+            const notFoundErr = new Error('MATERIAL_NOT_FOUND');
+            (notFoundErr as any).status = 404;
+            throw notFoundErr;
+          }
+          await tx.material.update({
+            where: { id: materialId },
+            data: { currentStock: { increment: qty } },
+          });
+        }
+
+        // Create transaction record ONLY after stock decrement/increment succeeds
         const txn = await tx.materialTransaction.create({
           data: {
             materialId,
@@ -127,21 +204,19 @@ router.post(
           },
         });
 
-        // Update running stock
-        const delta = type === 'purchase' || type === 'return'
-          ? parseFloat(quantity)
-          : -parseFloat(quantity);
-
-        await tx.material.update({
-          where: { id: materialId },
-          data: { currentStock: { increment: delta } },
-        });
-
         return txn;
       });
 
       res.status(201).json({ transaction: result });
-    } catch (err) {
+    } catch (err: any) {
+      if (err?.status === 409 || err?.message?.includes('Insufficient stock')) {
+        res.status(409).json({ error: err.message });
+        return;
+      }
+      if (err?.status === 404 || err?.message === 'MATERIAL_NOT_FOUND') {
+        res.status(404).json({ error: 'Material not found' });
+        return;
+      }
       console.error('[materials/transactions/POST]', err);
       res.status(500).json({ error: 'Failed to record material transaction' });
     }

@@ -80,6 +80,7 @@ export function ProjectDetailPage() {
   const { projectId } = useParams<{ projectId: string }>();
   const {
     projects,
+    projectsLoading,
     payments,
     expenses,
     materials,
@@ -223,6 +224,15 @@ export function ProjectDetailPage() {
   }, [project, projectPayments, projectExpenses]);
 
   if (!project || !metrics) {
+    if (projectsLoading) {
+      return (
+        <PageContainer title="Loading Project Dossier...">
+          <Card className="p-12 text-center text-[#77766F] font-mono">
+            Loading architectural dossier from server...
+          </Card>
+        </PageContainer>
+      );
+    }
     return (
       <PageContainer title="Project Not Found">
         <EmptyState
@@ -495,26 +505,30 @@ export function ProjectDetailPage() {
             </p>
           </div>
 
-          <div className="px-5 py-4 border-l border-[#E6E0D5] sm:border-l-0">
-            <p className="arch-label">Recorded Expenses</p>
-            <p className="mt-1 font-mono text-xl font-semibold text-[#252A27] tabular-nums">
-              {formatINR(metrics.recordedExpenses, { compact: true })}
-            </p>
-            <p className="mt-0.5 font-mono text-[11px] text-[#77766F] tabular-nums">
-              {projectExpenses.length} recorded bills
-            </p>
-          </div>
+          {currentUser?.role !== 'client' && (
+            <>
+              <div className="px-5 py-4 border-l border-[#E6E0D5] sm:border-l-0">
+                <p className="arch-label">Recorded Expenses</p>
+                <p className="mt-1 font-mono text-xl font-semibold text-[#252A27] tabular-nums">
+                  {formatINR(metrics.recordedExpenses, { compact: true })}
+                </p>
+                <p className="mt-0.5 font-mono text-[11px] text-[#77766F] tabular-nums">
+                  {projectExpenses.length} recorded bills
+                </p>
+              </div>
 
-          <div className="px-5 py-4 col-span-2 sm:col-span-2 lg:col-span-1 bg-[#FAF8F3]">
-            <p className="arch-label">Est. Remaining Cost</p>
-            <p className="mt-1 font-mono text-xl font-semibold text-[#252A27] tabular-nums">
-              {formatINR(metrics.estimatedRemainingCost, { compact: true })}
-            </p>
-            <p className="mt-0.5 font-mono text-[11px] text-[#77766F] tabular-nums">
-              Target budget{' '}
-              {formatINR(metrics.targetConstructionCost, { compact: true })}
-            </p>
-          </div>
+              <div className="px-5 py-4 col-span-2 sm:col-span-2 lg:col-span-1 bg-[#FAF8F3]">
+                <p className="arch-label">Est. Remaining Cost</p>
+                <p className="mt-1 font-mono text-xl font-semibold text-[#252A27] tabular-nums">
+                  {formatINR(metrics.estimatedRemainingCost, { compact: true })}
+                </p>
+                <p className="mt-0.5 font-mono text-[11px] text-[#77766F] tabular-nums">
+                  Target budget{' '}
+                  {formatINR(metrics.targetConstructionCost, { compact: true })}
+                </p>
+              </div>
+            </>
+          )}
         </div>
       </section>
 
@@ -528,12 +542,16 @@ export function ProjectDetailPage() {
           <TabsTrigger value="payments">
             Payments ({projectPayments.length})
           </TabsTrigger>
-          <TabsTrigger value="expenses">
-            Expenses ({projectExpenses.length})
-          </TabsTrigger>
-          <TabsTrigger value="materials">
-            Materials ({projectMaterials.length})
-          </TabsTrigger>
+          {currentUser?.role !== 'client' && (
+            <TabsTrigger value="expenses">
+              Expenses ({projectExpenses.length})
+            </TabsTrigger>
+          )}
+          {currentUser?.role !== 'client' && (
+            <TabsTrigger value="materials">
+              Materials ({projectMaterials.length})
+            </TabsTrigger>
+          )}
           <TabsTrigger value="workers">
             Workers ({projectWorkers.length})
           </TabsTrigger>
@@ -1587,8 +1605,8 @@ export function ProjectDetailPage() {
         open={editOpen}
         onOpenChange={setEditOpen}
         initialProject={project}
-        onSubmit={(values) => {
-          updateProject(project.id, values);
+        onSubmit={async (values) => {
+          await updateProject(project.id, values);
           assignProjectToSupervisor(project.id, values.siteManager);
         }}
       />
@@ -1603,7 +1621,7 @@ export function ProjectDetailPage() {
             </DialogDescription>
           </DialogHeader>
           <form
-            onSubmit={(e) => {
+            onSubmit={async (e) => {
               e.preventDefault();
               let targetCredId = selectedClientCredId;
               if (selectedClientCredId === 'auto_create') {
@@ -1614,7 +1632,7 @@ export function ProjectDetailPage() {
                     .replace(/[^a-z0-9]+/g, '.')
                     .replace(/^\.|\.$/g, '')
                     .split('.')[0] || 'client';
-                const createdCred = createClientCredential({
+                const createdCred = await createClientCredential({
                   customerId: project.customerId,
                   customerName: project.customerName,
                   email: `${baseUser}@client.buildflow.in`,

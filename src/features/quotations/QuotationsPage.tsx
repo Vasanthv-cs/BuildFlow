@@ -50,8 +50,8 @@ export function QuotationsPage() {
     return { pipeline, approvedReady, convertedCount };
   }, [quotations]);
 
-  const handleConvert = (quotationId: string) => {
-    const createdProject = convertQuotationToProject(quotationId);
+  const handleConvert = async (quotationId: string) => {
+    const createdProject = await convertQuotationToProject(quotationId);
     if (createdProject) {
       navigate(`/projects/${createdProject.id}`);
     }

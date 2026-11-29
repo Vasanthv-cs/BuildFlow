@@ -34,8 +34,8 @@ export function AppLayout() {
         <ProjectFormDialog
           open={newProjectOpen}
           onOpenChange={setNewProjectOpen}
-          onSubmit={(values) => {
-            const created = createProject(values);
+          onSubmit={async (values) => {
+            const created = await createProject(values);
             navigate(`/projects/${created.id}`);
           }}
         />

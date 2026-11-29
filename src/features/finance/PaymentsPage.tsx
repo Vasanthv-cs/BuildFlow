@@ -35,7 +35,7 @@ import type { CustomerPayment, PaymentMode } from '@/src/types';
 const PAYMENT_MODES: PaymentMode[] = ['Bank Transfer', 'UPI', 'Cheque', 'Cash', 'Other'];
 
 export function PaymentsPage() {
-  const { projects, payments, recordCustomerPayment } = useBuildFlow();
+  const { projects, payments, paymentsLoading, paymentsError, refreshPayments, recordCustomerPayment } = useBuildFlow();
 
   const [projectFilter, setProjectFilter] = useState('all');
   const [recordOpen, setRecordOpen] = useState(false);
@@ -91,31 +91,35 @@ export function PaymentsPage() {
     }
   };
 
-  const handleRecordSubmit = (e: React.FormEvent) => {
+  const handleRecordSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const numericAmount = Number(amount);
     if (!projectId || !stage.trim() || !Number.isFinite(numericAmount) || numericAmount <= 0) {
       setFormError('Select a project, milestone description, and enter a valid positive amount.');
       return;
     }
-    const created = recordCustomerPayment({
-      projectId,
-      existingPaymentId: selectedPendingId !== 'custom' ? selectedPendingId : undefined,
-      stage: stage.trim(),
-      amount: numericAmount,
-      date,
-      mode,
-      referenceNo: referenceNo.trim() || `REF-${Date.now().toString().slice(-6)}`,
-      notes: notes.trim(),
-    });
-    setRecordOpen(false);
-    setFormError('');
-    setSelectedPendingId('custom');
-    setStage('');
-    setAmount('');
-    setReferenceNo('');
-    setNotes('');
-    setReceiptPayment(created);
+    try {
+      const created = await recordCustomerPayment({
+        projectId,
+        existingPaymentId: selectedPendingId !== 'custom' ? selectedPendingId : undefined,
+        stage: stage.trim(),
+        amount: numericAmount,
+        date,
+        mode,
+        referenceNo: referenceNo.trim() || `REF-${Date.now().toString().slice(-6)}`,
+        notes: notes.trim(),
+      });
+      setRecordOpen(false);
+      setFormError('');
+      setSelectedPendingId('custom');
+      setStage('');
+      setAmount('');
+      setReferenceNo('');
+      setNotes('');
+      setReceiptPayment(created);
+    } catch (err: any) {
+      setFormError(err.message || 'Failed to record payment');
+    }
   };
 
   const getProjectName = (id: string) => projects.find((p) => p.id === id)?.name ?? 'Project';

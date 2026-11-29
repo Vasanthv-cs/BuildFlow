@@ -22,6 +22,14 @@ const expenseSchema = z.object({
 // GET /api/v1/expenses
 router.get('/', async (req: Request, res: Response) => {
   try {
+    const { role, userId } = req.user!;
+
+    // Block clients and workers from accessing internal expenses
+    if (role === 'client' || role === 'worker') {
+      res.status(403).json({ error: 'Forbidden: Access to internal expenses is not permitted' });
+      return;
+    }
+
     const { projectId, category, startDate, endDate, page = '1', limit = '20' } =
       req.query as Record<string, string>;
 
@@ -29,7 +37,30 @@ router.get('/', async (req: Request, res: Response) => {
     const take = parseInt(limit);
 
     const where: Record<string, unknown> = {};
-    if (projectId) where.projectId = projectId;
+
+    // Supervisor access control: must be assigned to the requested project, or scoped to assigned projects
+    if (role === 'supervisor') {
+      if (projectId) {
+        const assignment = await prisma.projectAssignment.findUnique({
+          where: {
+            projectId_userId: {
+              projectId,
+              userId,
+            },
+          },
+        });
+        if (!assignment) {
+          res.status(403).json({ error: 'Forbidden: You are not assigned to this project' });
+          return;
+        }
+        where.projectId = projectId;
+      } else {
+        where.project = { assignments: { some: { userId } } };
+      }
+    } else if (projectId) {
+      where.projectId = projectId;
+    }
+
     if (category) where.category = category;
     if (startDate || endDate) {
       where.date = {
@@ -56,6 +87,50 @@ router.get('/', async (req: Request, res: Response) => {
   }
 });
 
+// GET /api/v1/expenses/:id
+router.get('/:id', async (req: Request, res: Response) => {
+  try {
+    const { role, userId } = req.user!;
+
+    // Block clients and workers from accessing internal expenses
+    if (role === 'client' || role === 'worker') {
+      res.status(403).json({ error: 'Forbidden: Access to internal expenses is not permitted' });
+      return;
+    }
+
+    const expense = await prisma.expense.findUnique({
+      where: { id: req.params.id },
+      include: { project: { select: { id: true, name: true } } },
+    });
+
+    if (!expense) {
+      res.status(404).json({ error: 'Expense not found' });
+      return;
+    }
+
+    // Supervisor access control: must be assigned to the expense's project
+    if (role === 'supervisor') {
+      const assignment = await prisma.projectAssignment.findUnique({
+        where: {
+          projectId_userId: {
+            projectId: expense.projectId,
+            userId,
+          },
+        },
+      });
+      if (!assignment) {
+        res.status(403).json({ error: 'Forbidden: You are not assigned to this project' });
+        return;
+      }
+    }
+
+    res.json({ expense });
+  } catch (err) {
+    console.error('[expenses/GET/:id]', err);
+    res.status(500).json({ error: 'Failed to fetch expense' });
+  }
+});
+
 // POST /api/v1/expenses
 router.post(
   '/',
@@ -63,11 +138,29 @@ router.post(
   validate(expenseSchema),
   async (req: Request, res: Response) => {
     try {
+      const { role, userId } = req.user!;
+
+      // If supervisor, verify they are assigned to the target project
+      if (role === 'supervisor') {
+        const assignment = await prisma.projectAssignment.findUnique({
+          where: {
+            projectId_userId: {
+              projectId: req.body.projectId,
+              userId,
+            },
+          },
+        });
+        if (!assignment) {
+          res.status(403).json({ error: 'Forbidden: You cannot record expenses for an unassigned project' });
+          return;
+        }
+      }
+
       const expense = await prisma.expense.create({
         data: {
           ...req.body,
           date: new Date(req.body.date),
-          recordedById: req.user!.userId,
+          recordedById: userId,
         },
         include: { project: { select: { id: true, name: true } } },
       });

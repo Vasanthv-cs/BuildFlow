@@ -52,7 +52,7 @@ interface ProjectFormDialogProps {
   onOpenChange: (open: boolean) => void;
   mode?: 'create' | 'edit';
   initialProject?: Project | null;
-  onSubmit: (values: ProjectFormValues & { progressPercent?: number }) => void;
+  onSubmit: (values: ProjectFormValues & { progressPercent?: number }) => void | Promise<void>;
 }
 
 interface FormState {
@@ -126,11 +126,15 @@ export function ProjectFormDialog({
   const isEditing = Boolean(initialProject);
   const [form, setForm] = useState<FormState>(() => getDefaultState(initialProject));
   const [errors, setErrors] = useState<FormErrors>({});
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
 
   useEffect(() => {
     if (open) {
       setForm(getDefaultState(initialProject));
       setErrors({});
+      setSubmitError(null);
+      setIsSubmitting(false);
     }
   }, [open, initialProject]);
 
@@ -199,29 +203,38 @@ export function ProjectFormDialog({
     return Object.keys(nextErrors).length === 0;
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!validate()) return;
+    if (!validate() || isSubmitting) return;
 
-    onSubmit({
-      name: form.name.trim(),
-      customerName: form.customerName.trim(),
-      customerPhone: form.customerPhone.trim(),
-      siteAddress: form.siteAddress.trim(),
-      city: form.city.trim() || 'Bengaluru',
-      projectType: form.projectType,
-      builtUpAreaSqFt: Math.round(Number(form.builtUpAreaSqFt)),
-      floors: Math.round(Number(form.floors)),
-      contractValue: Math.round(Number(form.contractValue)),
-      pricingMethod: form.pricingMethod,
-      startDate: form.startDate,
-      estimatedCompletionDate: form.estimatedCompletionDate,
-      status: form.status,
-      siteManager: form.siteManager,
-      notes: form.notes.trim(),
-      ...(isEditing ? { progressPercent: Math.round(Number(form.progressPercent)) } : {}),
-    });
-    onOpenChange(false);
+    setIsSubmitting(true);
+    setSubmitError(null);
+    try {
+      await onSubmit({
+        name: form.name.trim(),
+        customerName: form.customerName.trim(),
+        customerPhone: form.customerPhone.trim(),
+        siteAddress: form.siteAddress.trim(),
+        city: form.city.trim() || 'Bengaluru',
+        projectType: form.projectType,
+        builtUpAreaSqFt: Math.round(Number(form.builtUpAreaSqFt)),
+        floors: Math.round(Number(form.floors)),
+        contractValue: Math.round(Number(form.contractValue)),
+        pricingMethod: form.pricingMethod,
+        startDate: form.startDate,
+        estimatedCompletionDate: form.estimatedCompletionDate,
+        status: form.status,
+        siteManager: form.siteManager,
+        notes: form.notes.trim(),
+        ...(isEditing ? { progressPercent: Math.round(Number(form.progressPercent)) } : {}),
+      });
+      onOpenChange(false);
+    } catch (err: any) {
+      console.error('[ProjectFormDialog] Submit failed:', err);
+      setSubmitError(err.message || 'Failed to save project. Please verify inputs.');
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   const ratePerSqFt =
@@ -244,6 +257,11 @@ export function ProjectFormDialog({
         </DialogHeader>
 
         <form onSubmit={handleSubmit} noValidate className="flex flex-col overflow-hidden">
+          {submitError && (
+            <div className="mx-6 mt-4 rounded border border-red-200 bg-red-50 p-3 text-xs text-red-700">
+              {submitError}
+            </div>
+          )}
           <div className="overflow-y-auto px-6 py-5 space-y-5">
             {/* Project & Customer Identity */}
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -508,12 +526,13 @@ export function ProjectFormDialog({
             <Button
               type="button"
               variant="outline"
+              disabled={isSubmitting}
               onClick={() => onOpenChange(false)}
             >
               Cancel
             </Button>
-            <Button type="submit">
-              {isEditing ? 'Save Changes' : 'Create Project'}
+            <Button type="submit" disabled={isSubmitting}>
+              {isSubmitting ? 'Saving...' : isEditing ? 'Save Changes' : 'Create Project'}
             </Button>
           </DialogFooter>
         </form>

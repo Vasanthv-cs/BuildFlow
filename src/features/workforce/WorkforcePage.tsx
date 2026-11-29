@@ -61,6 +61,9 @@ export function WorkforcePage() {
     attendanceRecords,
     workerAdvances,
     wagePayments,
+    workersLoading,
+    workersError,
+    refreshWorkers,
     createWorker,
     updateWorker,
     toggleWorkerActive,
@@ -219,7 +222,7 @@ export function WorkforcePage() {
   const selectedRoleDefault =
     roleWageConfigs.find((r) => r.role === fRole)?.defaultDailySalary ?? 0;
 
-  const handleSaveWorker = (e: React.FormEvent) => {
+  const handleSaveWorker = async (e: React.FormEvent) => {
     e.preventDefault();
     setFError('');
     if (fName.trim().length < 2) {
@@ -253,18 +256,22 @@ export function WorkforcePage() {
       notes: fNotes.trim(),
     };
 
-    if (editingWorker) {
-      updateWorker(editingWorker.id, payload);
-      syncWorkerAuthUser({
-        ...editingWorker,
-        ...payload,
-        dailyWage: overrideSalary ?? selectedRoleDefault,
-      });
-    } else {
-      const created = createWorker(payload);
-      syncWorkerAuthUser(created);
+    try {
+      if (editingWorker) {
+        await updateWorker(editingWorker.id, payload);
+        syncWorkerAuthUser({
+          ...editingWorker,
+          ...payload,
+          dailyWage: overrideSalary ?? selectedRoleDefault,
+        });
+      } else {
+        const created = await createWorker(payload);
+        syncWorkerAuthUser(created);
+      }
+      setFormOpen(false);
+    } catch (err: any) {
+      setFError(err.message || 'Failed to save worker');
     }
-    setFormOpen(false);
   };
 
   const handlePreviewWorkerPortal = (worker: Worker) => {
@@ -468,6 +475,20 @@ export function WorkforcePage() {
           </div>
         </div>
       </Card>
+
+      {workersError && (
+        <div className="bg-destructive/10 text-destructive border border-destructive/20 p-4 rounded-lg flex items-center justify-between mb-4">
+          <span>Failed to load workers from server: {workersError}</span>
+          <Button variant="outline" size="sm" onClick={() => refreshWorkers()}>
+            Retry
+          </Button>
+        </div>
+      )}
+      {workersLoading && (
+        <div className="text-center py-6 text-muted-foreground text-sm">
+          Loading workforce from server...
+        </div>
+      )}
 
       {/* Worker Master Table */}
       {filteredWorkers.length === 0 ? (

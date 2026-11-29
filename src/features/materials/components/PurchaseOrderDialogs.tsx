@@ -27,17 +27,23 @@ interface CreatePurchaseOrderDialogProps {
   projects: Project[];
   catalogueMaterials: MaterialCatalogueItem[];
   onCreate: (payload: {
+    orderNumber?: string;
     supplierId: string;
     projectId: string;
+    orderDate?: string;
     expectedDeliveryDate: string;
+    status?: string;
     items: Array<{
-      materialId: string;
+      materialId?: string;
       materialName: string;
+      category?: string;
       unit: string;
       orderedQuantity: number;
       unitPrice: number;
+      rate?: number;
     }>;
     supplierBillAttachment?: string;
+    attachmentUrl?: string;
     notes?: string;
   }) => void;
 }
@@ -50,40 +56,86 @@ export function CreatePurchaseOrderDialog({
   catalogueMaterials,
   onCreate,
 }: CreatePurchaseOrderDialogProps) {
+  const [orderNumber, setOrderNumber] = useState('');
   const [supplierId, setSupplierId] = useState(suppliers[0]?.id ?? '');
   const [projectId, setProjectId] = useState(projects[0]?.id ?? '');
-  const [expectedDeliveryDate, setExpectedDeliveryDate] = useState('2026-11-29');
+  const [orderDate, setOrderDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [expectedDeliveryDate, setExpectedDeliveryDate] = useState(() => {
+    const d = new Date();
+    d.setDate(d.getDate() + 5);
+    return d.toISOString().slice(0, 10);
+  });
+  const [orderStatus, setOrderStatus] = useState('Ordered');
   const [billAttachment, setBillAttachment] = useState('');
   const [notes, setNotes] = useState('');
-  const [rows, setRows] = useState<Array<{ materialId: string; quantity: number; unitPrice: number }>>([]);
+  const [rows, setRows] = useState<Array<{
+    materialId?: string;
+    materialName: string;
+    category?: string;
+    unit: string;
+    quantity: number;
+    unitPrice: number;
+  }>>([]);
   const [error, setError] = useState('');
 
   useEffect(() => {
     if (!open) return;
     setError('');
     const firstMat = catalogueMaterials[0];
+    setOrderNumber('');
     setSupplierId(suppliers[0]?.id ?? '');
     setProjectId(projects[0]?.id ?? '');
-    setExpectedDeliveryDate('2026-11-29');
+    setOrderDate(new Date().toISOString().slice(0, 10));
+    const d = new Date();
+    d.setDate(d.getDate() + 5);
+    setExpectedDeliveryDate(d.toISOString().slice(0, 10));
+    setOrderStatus('Ordered');
     setBillAttachment('');
     setNotes('');
     setRows(
       firstMat
-        ? [{ materialId: firstMat.id, quantity: 50, unitPrice: firstMat.standardUnitCost }]
-        : [],
+        ? [
+            {
+              materialId: firstMat.id,
+              materialName: firstMat.name,
+              category: firstMat.category,
+              unit: firstMat.unit,
+              quantity: 50,
+              unitPrice: firstMat.standardUnitCost,
+            },
+          ]
+        : [
+            {
+              materialName: 'PPC 53 Grade Cement',
+              category: 'Cement',
+              unit: 'Bags',
+              quantity: 50,
+              unitPrice: 380,
+            },
+          ],
     );
   }, [open, suppliers, projects, catalogueMaterials]);
 
   const total = useMemo(
-    () => rows.reduce((s, r) => s + Math.round((Number(r.quantity) || 0) * (Number(r.unitPrice) || 0)), 0),
+    () => rows.reduce((s, r) => s + Math.round((Number(r.quantity) || 0) * (Number(r.unitPrice) || 0) * 100) / 100, 0),
     [rows],
   );
 
   const handleMaterialChange = (idx: number, matId: string) => {
     const mat = catalogueMaterials.find((m) => m.id === matId);
+    if (!mat) return;
     setRows((prev) =>
       prev.map((r, i) =>
-        i === idx ? { ...r, materialId: matId, unitPrice: mat?.standardUnitCost ?? r.unitPrice } : r,
+        i === idx
+          ? {
+              ...r,
+              materialId: mat.id,
+              materialName: mat.name,
+              category: mat.category,
+              unit: mat.unit,
+              unitPrice: mat.standardUnitCost || r.unitPrice,
+            }
+          : r,
       ),
     );
   };
@@ -94,26 +146,29 @@ export function CreatePurchaseOrderDialog({
       setError('Select a supplier, project, and at least one material line item.');
       return;
     }
-    if (rows.some((r) => !r.materialId || r.quantity <= 0 || r.unitPrice <= 0)) {
-      setError('Each material row must have a positive quantity and unit price.');
+    if (rows.some((r) => !r.materialName.trim() || r.quantity <= 0 || r.unitPrice <= 0 || !r.unit.trim())) {
+      setError('Each material row must have a valid material name, unit, positive quantity, and rate.');
       return;
     }
 
     onCreate({
+      orderNumber: orderNumber.trim() || undefined,
       supplierId,
       projectId,
+      orderDate,
       expectedDeliveryDate,
-      items: rows.map((r) => {
-        const mat = catalogueMaterials.find((m) => m.id === r.materialId)!;
-        return {
-          materialId: mat.id,
-          materialName: mat.name,
-          unit: mat.unit,
-          orderedQuantity: Number(r.quantity),
-          unitPrice: Number(r.unitPrice),
-        };
-      }),
+      status: orderStatus,
+      items: rows.map((r) => ({
+        materialId: r.materialId,
+        materialName: r.materialName.trim(),
+        category: r.category,
+        unit: r.unit.trim(),
+        orderedQuantity: Number(r.quantity),
+        unitPrice: Number(r.unitPrice),
+        rate: Number(r.unitPrice),
+      })),
       supplierBillAttachment: billAttachment.trim() || undefined,
+      attachmentUrl: billAttachment.trim() || undefined,
       notes: notes.trim() || undefined,
     });
     onOpenChange(false);
@@ -138,6 +193,41 @@ export function CreatePurchaseOrderDialog({
 
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
               <div className="space-y-1.5">
+                <Label>Order Number</Label>
+                <Input
+                  value={orderNumber}
+                  onChange={(e) => setOrderNumber(e.target.value)}
+                  placeholder="Auto (e.g. PO-2026-001)"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label>Order Date *</Label>
+                <Input
+                  type="date"
+                  value={orderDate}
+                  onChange={(e) => setOrderDate(e.target.value)}
+                  required
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label>Status *</Label>
+                <Select value={orderStatus} onValueChange={setOrderStatus}>
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {['Draft', 'Ordered', 'Partially Received', 'Received', 'Cancelled'].map((st) => (
+                      <SelectItem key={st} value={st}>
+                        {st}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+              <div className="space-y-1.5">
                 <Label>Supplier *</Label>
                 <Select value={supplierId} onValueChange={setSupplierId}>
                   <SelectTrigger>
@@ -153,7 +243,7 @@ export function CreatePurchaseOrderDialog({
                 </Select>
               </div>
               <div className="space-y-1.5">
-                <Label>Project *</Label>
+                <Label>Project / Site *</Label>
                 <Select value={projectId} onValueChange={setProjectId}>
                   <SelectTrigger>
                     <SelectValue />
@@ -168,11 +258,12 @@ export function CreatePurchaseOrderDialog({
                 </Select>
               </div>
               <div className="space-y-1.5">
-                <Label>Expected Delivery *</Label>
+                <Label>Expected Delivery Date *</Label>
                 <Input
                   type="date"
                   value={expectedDeliveryDate}
                   onChange={(e) => setExpectedDeliveryDate(e.target.value)}
+                  required
                 />
               </div>
             </div>
@@ -189,7 +280,14 @@ export function CreatePurchaseOrderDialog({
                     if (mat) {
                       setRows((prev) => [
                         ...prev,
-                        { materialId: mat.id, quantity: 10, unitPrice: mat.standardUnitCost },
+                        {
+                          materialId: mat.id,
+                          materialName: mat.name,
+                          category: mat.category,
+                          unit: mat.unit,
+                          quantity: 10,
+                          unitPrice: mat.standardUnitCost,
+                        },
                       ]);
                     }
                   }}
@@ -275,9 +373,12 @@ export function CreatePurchaseOrderDialog({
                 );
               })}
 
-              <div className="flex justify-end border-t border-[#F1F5F9] pt-3">
+              <div className="flex flex-col sm:flex-row items-end sm:items-center justify-between border-t border-[#F1F5F9] pt-3 gap-2">
+                <p className="text-[11px] text-[#64748B] italic">
+                  * Auto-calculated: Line Total = Quantity × Rate · Order Total = Sum of line totals. For project data recording only; no payment workflow is triggered.
+                </p>
                 <div className="text-right">
-                  <p className="text-xs text-[#64748B]">Purchase Order Total</p>
+                  <p className="text-xs text-[#64748B]">Order Estimated Total</p>
                   <p className="font-mono text-lg font-bold text-[#0F172A] tabular-nums">
                     {formatINR(total)}
                   </p>
@@ -340,7 +441,7 @@ export function ReceiveDeliveryDialog({
   onConfirm,
 }: ReceiveDeliveryDialogProps) {
   const [quantities, setQuantities] = useState<Record<string, number>>({});
-  const [deliveryDate, setDeliveryDate] = useState('2026-11-24');
+  const [deliveryDate, setDeliveryDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [notes, setNotes] = useState('');
 
   useEffect(() => {
@@ -350,7 +451,7 @@ export function ReceiveDeliveryDialog({
       init[item.id] = Math.max(0, Math.round((item.orderedQuantity - item.receivedQuantity) * 100) / 100);
     }
     setQuantities(init);
-    setDeliveryDate('2026-11-24');
+    setDeliveryDate(new Date().toISOString().slice(0, 10));
     setNotes('');
   }, [po, open]);
 

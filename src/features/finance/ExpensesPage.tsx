@@ -49,7 +49,7 @@ const CATEGORIES: ExpenseCategory[] = [
 const PAYMENT_MODES: PaymentMode[] = ['Bank Transfer', 'UPI', 'Cheque', 'Cash', 'Other'];
 
 export function ExpensesPage() {
-  const { projects, expenses, recordExpense, updateExpenseApproval } = useBuildFlow();
+  const { projects, expenses, expensesLoading, expensesError, refreshExpenses, recordExpense, updateExpenseApproval } = useBuildFlow();
 
   const [projectFilter, setProjectFilter] = useState('all');
   const [categoryFilter, setCategoryFilter] = useState('all');
@@ -88,34 +88,38 @@ export function ExpensesPage() {
     return { total, approved, pendingApproval };
   }, [filtered]);
 
-  const handleCreateSubmit = (e: React.FormEvent) => {
+  const handleCreateSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const amt = Number(amount);
     if (!projectId || !vendorName.trim() || !description.trim() || !Number.isFinite(amt) || amt <= 0) {
       setFormError('Fill in project, vendor/paid-to, description, and a positive amount.');
       return;
     }
-    recordExpense({
-      projectId,
-      date,
-      category,
-      description: description.trim(),
-      vendorName: vendorName.trim(),
-      amount: amt,
-      paidAmount: amt,
-      paymentMode,
-      paymentStatus: 'Paid',
-      approvalStatus,
-      receiptAttachmentName: attachmentName.trim() || `Receipt_${date}.pdf`,
-      billNumber: billNumber.trim() || `EXP-${Date.now().toString().slice(-4)}`,
-    });
-    setCreateOpen(false);
-    setDescription('');
-    setAmount('');
-    setVendorName('');
-    setBillNumber('');
-    setAttachmentName('');
-    setFormError('');
+    try {
+      await recordExpense({
+        projectId,
+        date,
+        category,
+        description: description.trim(),
+        vendorName: vendorName.trim(),
+        amount: amt,
+        paidAmount: amt,
+        paymentMode,
+        paymentStatus: 'Paid',
+        approvalStatus,
+        receiptAttachmentName: attachmentName.trim() || `Receipt_${date}.pdf`,
+        billNumber: billNumber.trim() || `EXP-${Date.now().toString().slice(-4)}`,
+      });
+      setCreateOpen(false);
+      setDescription('');
+      setAmount('');
+      setVendorName('');
+      setBillNumber('');
+      setAttachmentName('');
+      setFormError('');
+    } catch (err: any) {
+      setFormError(err.message || 'Failed to record expense');
+    }
   };
 
   const getProjectName = (id: string) => projects.find((p) => p.id === id)?.name ?? 'Project';
@@ -162,6 +166,20 @@ export function ExpensesPage() {
           </div>
         }
       />
+
+      {expensesError && (
+        <div className="mb-4 flex items-center justify-between rounded-lg border border-destructive/20 bg-destructive/10 p-4 text-sm text-destructive">
+          <span>Failed to load expenses from server: {expensesError}</span>
+          <Button variant="outline" size="sm" onClick={() => refreshExpenses()}>
+            Retry
+          </Button>
+        </div>
+      )}
+      {expensesLoading && (
+        <div className="mb-4 py-4 text-center text-sm text-muted-foreground">
+          Loading expenses from server...
+        </div>
+      )}
 
       <div className="mb-5 grid grid-cols-1 gap-4 sm:grid-cols-3">
         <Card className="p-5">
