@@ -3,7 +3,7 @@ services:
     name: buildflow
     env: node
     plan: free
-    buildCommand: npm install --legacy-peer-deps && npm run db:generate && npm run build && npm run server:build
+    buildCommand: npm ci --include=dev --legacy-peer-deps && npm run db:generate && npm run build && npm run server:build
     preDeployCommand: npx prisma migrate deploy
     startCommand: npm run server:start
     healthCheckPath: /api/v1/health
