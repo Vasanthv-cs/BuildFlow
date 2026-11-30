@@ -4,7 +4,8 @@
  * All requests include credentials (HTTP-only cookies) and handle JSON parsing and errors.
  */
 
-const BASE_URL = ''; // Relative URL handled by Vite proxy in dev, or same host in prod
+const rawApiUrl = (import.meta as any).env?.VITE_API_URL as string | undefined;
+const BASE_URL = rawApiUrl ? rawApiUrl.trim().replace(/\/+$/, '') : '';
 
 export class ApiError extends Error {
   constructor(public status: number, message: string, public issues?: any[]) {
@@ -82,6 +83,17 @@ export const authApi = {
 
   getMe: () =>
     request<{ user: { userId: string; role: string; email: string } }>('/api/v1/auth/me'),
+
+  verifyInvitation: (token: string) =>
+    request<{ invitation: { email: string; name: string; role: string; expiresAt: string } }>(
+      `/api/v1/auth/invitation/${encodeURIComponent(token)}`
+    ),
+
+  acceptInvite: (data: { token: string; password: string }) =>
+    request<{ message: string; email: string; role: string }>('/api/v1/auth/accept-invite', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    }),
 };
 
 // ── Projects API ─────────────────────────────────────────────────────────────
@@ -502,4 +514,77 @@ export const documentsApi = {
     request<{ message: string }>(`/api/v1/documents/${id}`, {
       method: 'DELETE',
     }),
+};
+
+// ── Owner User Management & Invitations API ──────────────────────────────────
+export const usersApi = {
+  list: () => request<{ users: any[] }>('/api/v1/users'),
+
+  invite: (data: {
+    name: string;
+    email: string;
+    phone?: string;
+    role: 'supervisor' | 'worker' | 'client';
+    projectIds?: string[];
+    workerDetails?: { tradeRole?: string; dailyWage?: string | number };
+    clientDetails?: { existingClientId?: string; address?: string; gstNumber?: string };
+  }) =>
+    request<{
+      user: any;
+      invitation: { id: string; expiresAt: string; invitePath: string };
+    }>('/api/v1/users/invite', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    }),
+
+  update: (
+    id: string,
+    data: {
+      name?: string;
+      phone?: string | null;
+      role?: 'supervisor' | 'worker' | 'client';
+      projectIds?: string[];
+    }
+  ) =>
+    request<{ user: any }>(`/api/v1/users/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(data),
+    }),
+
+  setStatus: (id: string, isActive: boolean) =>
+    request<{ user: any }>(`/api/v1/users/${id}/status`, {
+      method: 'PATCH',
+      body: JSON.stringify({ isActive }),
+    }),
+
+  revokeSessions: (id: string) =>
+    request<{ message: string; sessionsRevoked: number }>(`/api/v1/users/${id}/revoke-sessions`, {
+      method: 'POST',
+    }),
+
+  resetAccess: (id: string) =>
+    request<{
+      message: string;
+      invitation: { id: string; expiresAt: string; invitePath: string };
+    }>(`/api/v1/users/${id}/reset-access`, {
+      method: 'POST',
+    }),
+
+  listInvitations: () => request<{ invitations: any[] }>('/api/v1/users/invitations'),
+
+  revokeInvitation: (id: string) =>
+    request<{ message: string }>(`/api/v1/users/invitations/${id}/revoke`, {
+      method: 'POST',
+    }),
+};
+
+// ── Persistent Audit Logs API (Owner/Admin Read-Only) ────────────────────────
+export const auditLogsApi = {
+  list: (params?: { action?: string; projectId?: string; actorId?: string; limit?: number }) =>
+    request<{ logs: any[] }>(`/api/v1/audit-logs${buildQuery(params)}`),
+};
+
+// ── System & Storage Usage API (Owner-Only) ──────────────────────────────────
+export const systemApi = {
+  getUsage: () => request<any>('/api/v1/system/usage'),
 };

@@ -4,7 +4,10 @@ import { BuildFlowProvider } from '@/src/context/BuildFlowContext';
 import { ROLE_DEFAULT_HOME } from '@/src/config/permissions';
 import { AppLayout } from '@/src/components/layout/AppLayout';
 import { DemoLoginPage } from '@/src/features/auth/DemoLoginPage';
+import { AcceptInvitePage } from '@/src/features/auth/AcceptInvitePage';
 import { RoleRouteGuard } from '@/src/features/auth/RoleRouteGuard';
+import { UserManagementPage } from '@/src/features/users/UserManagementPage';
+import { SystemUsagePage } from '@/src/features/system/SystemUsagePage';
 import { DashboardPage } from '@/src/features/dashboard/DashboardPage';
 import { ProjectsListPage } from '@/src/features/projects/ProjectsListPage';
 import { ProjectDetailPage } from '@/src/features/projects/ProjectDetailPage';
@@ -61,12 +64,29 @@ export default function App() {
       <BuildFlowProvider>
         <BrowserRouter>
           <Routes>
-            {/* Public Demo Login / Role Switcher Route */}
+            {/* Public Login & Single-Use Invitation Setup Routes (Public signup is disabled) */}
             <Route path="/login" element={<DemoLoginPage />} />
+            <Route path="/accept-invite" element={<AcceptInvitePage />} />
 
             {/* Authenticated Role-Aware Application Shell */}
             <Route element={<AppLayout />}>
               {/* Owner / Admin Core & Stage 7 Routes (Preserved!) */}
+              <Route
+                path="/users"
+                element={
+                  <RoleRouteGuard allowedRoles={['owner']}>
+                    <UserManagementPage />
+                  </RoleRouteGuard>
+                }
+              />
+              <Route
+                path="/system-usage"
+                element={
+                  <RoleRouteGuard allowedRoles={['owner']}>
+                    <SystemUsagePage />
+                  </RoleRouteGuard>
+                }
+              />
               <Route
                 path="/"
                 element={

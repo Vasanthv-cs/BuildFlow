@@ -43,7 +43,7 @@ router.get('/', async (req: Request, res: Response) => {
     const skip = (parseInt(page) - 1) * parseInt(limit);
     const take = parseInt(limit);
 
-    const where: Record<string, unknown> = {};
+    const where: Record<string, unknown> = { isDemo: Boolean(req.user!.isDemo) };
     if (category) where.category = category;
     if (search) {
       where.OR = [
@@ -83,7 +83,7 @@ router.get('/:id/transactions', async (req: Request, res: Response) => {
     const skip = (parseInt(page) - 1) * parseInt(limit);
 
     const transactions = await prisma.materialTransaction.findMany({
-      where: { materialId: req.params.id },
+      where: { materialId: req.params.id, isDemo: Boolean(req.user!.isDemo) },
       skip,
       take: parseInt(limit),
       include: {
@@ -107,7 +107,9 @@ router.post(
   validate(materialSchema),
   async (req: Request, res: Response) => {
     try {
-      const material = await prisma.material.create({ data: req.body });
+      const material = await prisma.material.create({
+        data: { ...req.body, isDemo: Boolean(req.user!.isDemo) },
+      });
       res.status(201).json({ material });
     } catch (err) {
       console.error('[materials/POST]', err);
@@ -149,6 +151,7 @@ router.post(
         return;
       }
 
+      const isDemo = Boolean(req.user!.isDemo);
       const result = await prisma.$transaction(async (tx: any) => {
         // Concurrency-safe stock update:
         // For consumption/adjustment (stock reduction), conditionally decrement ONLY if currentStock >= qty
@@ -156,6 +159,7 @@ router.post(
           const updateResult = await tx.material.updateMany({
             where: {
               id: materialId,
+              isDemo,
               currentStock: { gte: qty },
             },
             data: {
@@ -166,7 +170,7 @@ router.post(
           if (updateResult.count === 0) {
             // Check if material exists or stock was insufficient
             const mat = await tx.material.findUnique({ where: { id: materialId } });
-            if (!mat) {
+            if (!mat || Boolean(mat.isDemo) !== isDemo) {
               const notFoundErr = new Error('MATERIAL_NOT_FOUND');
               (notFoundErr as any).status = 404;
               throw notFoundErr;
@@ -179,7 +183,7 @@ router.post(
         } else {
           // Purchase or return (stock addition)
           const mat = await tx.material.findUnique({ where: { id: materialId } });
-          if (!mat) {
+          if (!mat || Boolean(mat.isDemo) !== isDemo) {
             const notFoundErr = new Error('MATERIAL_NOT_FOUND');
             (notFoundErr as any).status = 404;
             throw notFoundErr;

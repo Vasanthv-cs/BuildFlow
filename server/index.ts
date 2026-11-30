@@ -21,6 +21,9 @@ import wagesRouter from './routes/wages.js';
 import reportsRouter from './routes/reports.js';
 import documentsRouter from './routes/documents.js';
 import ordersRouter from './routes/orders.js';
+import usersRouter from './routes/users.js';
+import auditLogsRouter from './routes/auditLogs.js';
+import systemRouter from './routes/system.js';
 
 const app = express();
 
@@ -84,6 +87,9 @@ app.use('/api/v1/wages', wagesRouter);
 app.use('/api/v1/orders', ordersRouter);
 app.use('/api/v1/reports', reportsRouter);
 app.use('/api/v1/documents', documentsRouter);
+app.use('/api/v1/users', usersRouter);
+app.use('/api/v1/audit-logs', auditLogsRouter);
+app.use('/api/v1/system', systemRouter);
 
 // ── Serve static frontend SPA in production ──────────────────────────────────
 const frontendDist = path.resolve(process.cwd(), 'dist');

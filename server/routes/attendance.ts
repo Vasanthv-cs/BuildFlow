@@ -48,7 +48,7 @@ router.get('/', async (req: Request, res: Response) => {
     const skip = (parseInt(page) - 1) * parseInt(limit);
     const take = parseInt(limit);
 
-    const where: Record<string, unknown> = {};
+    const where: Record<string, unknown> = { isDemo: Boolean(req.user!.isDemo) };
     if (projectId) where.projectId = projectId;
     if (startDate || endDate) {
       where.date = {
@@ -142,6 +142,7 @@ router.post(
           checkIn: req.body.checkIn,
           checkOut: req.body.checkOut,
           notes: req.body.notes,
+          isDemo: Boolean(req.user!.isDemo),
         },
         include: {
           worker: { select: { id: true, name: true } },

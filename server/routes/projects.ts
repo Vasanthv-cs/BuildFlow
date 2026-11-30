@@ -29,7 +29,8 @@ router.get('/', async (req: Request, res: Response) => {
     const skip = (parseInt(page) - 1) * parseInt(limit);
     const take = parseInt(limit);
 
-    const where: Record<string, unknown> = {};
+    const isDemo = Boolean(req.user!.isDemo);
+    const where: Record<string, unknown> = { isDemo };
     if (status) where.status = status;
     if (search) {
       where.OR = [
@@ -78,8 +79,9 @@ router.get('/', async (req: Request, res: Response) => {
 router.get('/:id', async (req: Request, res: Response) => {
   try {
     const { role, userId } = req.user!;
-    const project = await prisma.project.findUnique({
-      where: { id: req.params.id },
+    const isDemo = Boolean(req.user!.isDemo);
+    const project = await prisma.project.findFirst({
+      where: { id: req.params.id, isDemo },
       include: {
         client: true,
         expenses: { orderBy: { date: 'desc' }, take: 10 },
@@ -136,9 +138,19 @@ router.post(
   validate(createProjectSchema),
   async (req: Request, res: Response) => {
     try {
+      const isDemo = Boolean(req.user!.isDemo);
+      const client = await prisma.client.findFirst({
+        where: { id: req.body.clientId, isDemo },
+        select: { id: true },
+      });
+      if (!client) {
+        res.status(404).json({ error: 'Client not found in your workspace' });
+        return;
+      }
       const project = await prisma.project.create({
         data: {
           ...req.body,
+          isDemo,
           budget: req.body.budget ? req.body.budget : null,
           startDate: req.body.startDate ? new Date(req.body.startDate) : null,
           endDate: req.body.endDate ? new Date(req.body.endDate) : null,
@@ -161,6 +173,15 @@ router.patch(
   async (req: Request, res: Response) => {
     try {
       const { role, userId } = req.user!;
+      const isDemo = Boolean(req.user!.isDemo);
+      const existing = await prisma.project.findFirst({
+        where: { id: req.params.id, isDemo },
+        select: { id: true },
+      });
+      if (!existing) {
+        res.status(404).json({ error: 'Project not found' });
+        return;
+      }
 
       // Supervisors can only update projects they are assigned to
       if (role === 'supervisor') {
@@ -199,6 +220,15 @@ router.patch(
 // DELETE /api/v1/projects/:id
 router.delete('/:id', authorize('owner', 'admin'), async (req: Request, res: Response) => {
   try {
+    const isDemo = Boolean(req.user!.isDemo);
+    const existing = await prisma.project.findFirst({
+      where: { id: req.params.id, isDemo },
+      select: { id: true },
+    });
+    if (!existing) {
+      res.status(404).json({ error: 'Project not found' });
+      return;
+    }
     await prisma.project.delete({ where: { id: req.params.id } });
     res.json({ message: 'Project deleted' });
   } catch (err) {

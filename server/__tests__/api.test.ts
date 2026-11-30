@@ -119,11 +119,17 @@ async function runTests() {
     return origUserFindUnique(args);
   };
 
+  const origProjectFindUnique = prisma.project.findUnique.bind(prisma.project);
+  const origProjectFindFirst = prisma.project.findFirst.bind(prisma.project);
+  const origProjectCreate = prisma.project.create.bind(prisma.project);
+  const origClientFindFirst = prisma.client.findFirst.bind(prisma.client);
+  const origClientCreate = prisma.client.create.bind(prisma.client);
+
   (prisma.client as any).findFirst = async ({ where }: any) => {
-    if (where.userId === 'usr-client-1') {
+    if (where.userId === 'usr-client-1' || where.id === 'cli-1') {
       return { id: 'cli-1', userId: 'usr-client-1', name: 'Client Anand Kulkarni' };
     }
-    if (where.userId === 'usr-client-2') {
+    if (where.userId === 'usr-client-2' || where.id === 'cli-2') {
       return { id: 'cli-2', userId: 'usr-client-2', name: 'Client Two' };
     }
     return null;
@@ -173,6 +179,7 @@ async function runTests() {
     }
     return null;
   };
+  (prisma.project as any).findFirst = (prisma.project as any).findUnique;
 
   (prisma.expense as any).findMany = async () => [
     { id: 'exp-1', amount: '1200.00', category: 'Cement', project: { id: 'proj-assigned-1', name: 'Villa' } },
@@ -184,6 +191,7 @@ async function runTests() {
     }
     return null;
   };
+  (prisma.expense as any).findFirst = (prisma.expense as any).findUnique;
 
   // ──────────────────────────────────────────────────────────────────────────
   // FINDING 1 TESTS: INTERNAL EXPENSE DATA EXPOSURE REMEDIATION
@@ -331,6 +339,7 @@ async function runTests() {
       }
       return null;
     };
+    (prisma.worker as any).findFirst = (prisma.worker as any).findUnique;
 
     let approvedWages: any[] = [];
     let pendingAdvanceList = [
@@ -680,6 +689,7 @@ async function runTests() {
       }
       return null;
     };
+    (prisma.wage as any).findFirst = (prisma.wage as any).findUnique;
     (prisma.wage as any).update = async ({ where, data }: any) => ({
       id: where.id,
       workerId: 'wrk-1',
@@ -1092,8 +1102,12 @@ async function runTests() {
       if (where.id === 'wrk-18c') return testWorker18c;
       return null;
     };
+    (prisma.worker as any).findFirst = (prisma.worker as any).findUnique;
 
     (prisma.wage as any).findFirst = async ({ where }: any) => {
+      if (where.id) {
+        return testWageRecords.find((w) => w.id === where.id) || null;
+      }
       return (
         testWageRecords.find(
           (w) =>
@@ -1299,6 +1313,16 @@ async function runTests() {
           items: mockOrderItems.filter((i) => i.orderId === o.id),
         };
       },
+      findFirst: async ({ where }: any) => {
+        const o = mockOrders.find((ord) => ord.id === where.id || ord.orderNumber === where.orderNumber);
+        if (!o) return null;
+        return {
+          ...o,
+          project: { id: o.projectId, name: 'Villa Project' },
+          supplier: { id: o.supplierId, name: 'Apex Cement Ltd', phone: '+91 98888 11111' },
+          items: mockOrderItems.filter((i) => i.orderId === o.id),
+        };
+      },
       create: async ({ data }: any) => {
         const newOrder = {
           id: `po-${mockOrders.length + 1}`,
@@ -1383,6 +1407,14 @@ async function runTests() {
         }
         return { count };
       },
+    };
+
+    const origSupplierFindFirst = prisma.supplier.findFirst.bind(prisma.supplier);
+    (prisma.supplier as any).findFirst = async ({ where }: any) => {
+      if (where?.id === 'sup-1' || where?.id === 'sup-2') {
+        return { id: where.id, name: 'Mock Supplier' };
+      }
+      return origSupplierFindFirst({ where });
     };
 
     (prisma.supplierRate as any) = {
@@ -1616,18 +1648,40 @@ async function runTests() {
   }
 
   // 3. Login with Remember Me = true (30-day cookie & session)
+  let stage20LoginEmail = 'vasanthvvt@gmail.com';
+  let stage20LoginPassword = process.env.OWNER_PASSWORD || '';
+  let stage20TempUserId: string | null = null;
+  if (!stage20LoginPassword) {
+    const bcryptMod = await import('bcryptjs');
+    stage20LoginEmail = `stage20.owner.${Date.now()}@buildflow.local`;
+    stage20LoginPassword = `Stage20!${Date.now()}`;
+    const tempHash = await bcryptMod.default.hash(stage20LoginPassword, 12);
+    const tempOwner = await prisma.user.create({
+      data: {
+        email: stage20LoginEmail,
+        name: 'Stage 20 Temp Owner',
+        role: 'owner',
+        passwordHash: tempHash,
+        isActive: true,
+        isDemo: false,
+      },
+    });
+    stage20TempUserId = tempOwner.id;
+  }
+  const stage20UserId = stage20TempUserId || ownerInDb.id;
+
   let rememberCookie = '';
   let rememberSessionId = '';
   {
     const resLogin = await request(app)
       .post('/api/v1/auth/login')
       .send({
-        email: 'vasanthvvt@gmail.com',
-        password: process.env.OWNER_PASSWORD || 'Vasanth@0410',
+        email: stage20LoginEmail,
+        password: stage20LoginPassword,
         rememberMe: true,
       });
     assert.strictEqual(resLogin.status, 200, 'Owner login with valid credentials returns 200');
-    assert.strictEqual(resLogin.body.user.email, 'vasanthvvt@gmail.com');
+    assert.strictEqual(resLogin.body.user.email, stage20LoginEmail);
     assert.strictEqual(resLogin.body.user.role, 'owner');
 
     const cookies = extractCookies(resLogin.headers['set-cookie']);
@@ -1651,7 +1705,7 @@ async function runTests() {
       where: { id: rememberSessionId },
     });
     assert(dbSession, 'Session record must be created in PostgreSQL database');
-    assert.strictEqual(dbSession.userId, ownerInDb.id, 'Session userId must match owner id');
+    assert.strictEqual(dbSession.userId, stage20UserId, 'Session userId must match owner id');
     const daysUntilExpiry = (dbSession.expiresAt.getTime() - Date.now()) / (1000 * 60 * 60 * 24);
     assert(daysUntilExpiry > 29 && daysUntilExpiry <= 30.1, 'Session expiry must be ~30 days in the future');
     console.log('  ✓ PASS: Remember Me creates 30-day persistent cookie & database session record');
@@ -1662,8 +1716,8 @@ async function runTests() {
     const resLoginNoRemember = await request(app)
       .post('/api/v1/auth/login')
       .send({
-        email: 'vasanthvvt@gmail.com',
-        password: process.env.OWNER_PASSWORD || 'Vasanth@0410',
+        email: stage20LoginEmail,
+        password: stage20LoginPassword,
         rememberMe: false,
       });
     assert.strictEqual(resLoginNoRemember.status, 200, 'Login without rememberMe returns 200');
@@ -1691,7 +1745,7 @@ async function runTests() {
       .get('/api/v1/auth/me')
       .set('Cookie', [rememberCookie]);
     assert.strictEqual(resMe.status, 200, 'GET /api/v1/auth/me returns 200 for valid session');
-    assert.strictEqual(resMe.body.user.email, 'vasanthvvt@gmail.com');
+    assert.strictEqual(resMe.body.user.email, stage20LoginEmail);
     assert.strictEqual(resMe.body.user.role, 'owner');
     console.log('  ✓ PASS: GET /api/v1/auth/me authenticates via HTTP-only cookie and verified session');
   }
@@ -1726,6 +1780,11 @@ async function runTests() {
       .set('Cookie', [rememberCookie]);
     assert.strictEqual(resMeAfterLogout.status, 401, 'Revoked session must be rejected with 401');
     assert.strictEqual(resMeAfterLogout.body.error, 'Session expired or revoked');
+    if (stage20TempUserId) {
+      await prisma.session.deleteMany({ where: { userId: stage20TempUserId } });
+      await prisma.user.delete({ where: { id: stage20TempUserId } });
+      await prisma.auditLog.deleteMany({ where: { actorId: stage20TempUserId } });
+    }
     console.log('  ✓ PASS: Logout invalidates database session, clears cookie, and prevents reuse (revocation)');
   }
 
@@ -1948,15 +2007,15 @@ async function runTests() {
     console.log('  ✓ PASS: Cross-project IDOR blocked for unassigned supervisors on documents, orders & progress reports');
   }
 
-  // 5. Over-delivery prevention on Purchase Orders
+  // 5. Over-delivery prevention on Purchase Orders (using Stage 19 mock project & supplier)
   {
-    const ownerToken = createTestToken(ownerInDb.id, 'owner', ownerInDb.email);
+    const demoOwnerToken = createTestToken('usr-owner-1', 'owner', 'owner@buildflow.app');
     const resOrder = await request(app)
       .post('/api/v1/orders')
-      .set('Authorization', `Bearer ${ownerToken}`)
+      .set('Authorization', `Bearer ${demoOwnerToken}`)
       .send({
-        projectId: 'proj-demo-001',
-        supplierId: 'sup-demo-001',
+        projectId: 'proj-assigned-1',
+        supplierId: 'sup-1',
         orderDate: '2026-11-28',
         items: [{ materialName: 'Audit Cement', unit: 'Bags', quantity: 10, rate: 400 }],
       });
@@ -1967,7 +2026,7 @@ async function runTests() {
     // Attempt to receive 15 when only 10 were ordered -> must return 409 Conflict
     const resOverDelivery = await request(app)
       .patch(`/api/v1/orders/${createdOrderId}/deliveries`)
-      .set('Authorization', `Bearer ${ownerToken}`)
+      .set('Authorization', `Bearer ${demoOwnerToken}`)
       .send({
         items: [{ itemId, receivedQuantity: 15, isDelta: true }],
       });
@@ -1978,6 +2037,259 @@ async function runTests() {
       await prisma.purchaseOrder.delete({ where: { id: createdOrderId } });
     }
     console.log('  ✓ PASS: Over-delivery beyond ordered quantity rejected transactionally (409 Conflict)');
+  }
+
+  // ===========================================================================
+  // STAGE 24-27: Owner-Only User Management, Invitations, Audit Logs & Concurrency
+  // ===========================================================================
+  console.log('\n--- Running Stage 24-27: User Management, Invitations, Audit Logs & Concurrency ---');
+  {
+    // Restore real Prisma delegates for Stage 24-27 live DB tests
+    (prisma.project as any).findUnique = origProjectFindUnique;
+    (prisma.project as any).findFirst = origProjectFindFirst;
+    (prisma.project as any).create = origProjectCreate;
+    (prisma.client as any).findFirst = origClientFindFirst;
+    (prisma.client as any).create = origClientCreate;
+
+    const ownerUser = await prisma.user.findUnique({ where: { email: 'vasanthvvt@gmail.com' } });
+    assert.ok(ownerUser, 'Owner account must exist');
+    assert.strictEqual(ownerUser.isDemo, false, 'Real owner account must have isDemo = false');
+    const ownerToken = createTestToken(ownerUser.id, 'owner', ownerUser.email);
+
+    const demoOwnerUser = await prisma.user.findUnique({ where: { email: 'owner@buildflow.app' } });
+    assert.ok(demoOwnerUser && demoOwnerUser.isDemo === true, 'Demo owner account must exist with isDemo = true');
+    const demoOwnerToken = createTestToken(demoOwnerUser.id, 'owner', demoOwnerUser.email);
+
+    // 0A. Demo vs Real Isolation Checks
+    const resRealProjects = await request(app).get('/api/v1/projects').set('Authorization', `Bearer ${ownerToken}`);
+    assert.strictEqual(resRealProjects.status, 200);
+    assert.ok(
+      !(resRealProjects.body.projects as any[]).some((p) => p.id === 'proj-demo-001'),
+      'Real owner must NOT see demo project proj-demo-001'
+    );
+
+    const resRealAccessDemoProj = await request(app)
+      .get('/api/v1/projects/proj-demo-001')
+      .set('Authorization', `Bearer ${ownerToken}`);
+    assert.strictEqual(resRealAccessDemoProj.status, 404, 'Real account cannot access demo project ID (404)');
+
+    const resDemoProjects = await request(app).get('/api/v1/projects').set('Authorization', `Bearer ${demoOwnerToken}`);
+    assert.strictEqual(resDemoProjects.status, 200);
+    assert.ok(
+      (resDemoProjects.body.projects as any[]).some((p) => p.id === 'proj-demo-001'),
+      'Demo owner must still see demo project proj-demo-001'
+    );
+
+    const resDemoUsersBlock = await request(app).get('/api/v1/users').set('Authorization', `Bearer ${demoOwnerToken}`);
+    assert.strictEqual(resDemoUsersBlock.status, 403, 'Demo account must be blocked from User Management (403)');
+
+    // 0B. System Usage & Storage Monitoring RBAC & Secret Redaction Checks
+    const resUnauthUsage = await request(app).get('/api/v1/system/usage');
+    assert.strictEqual(resUnauthUsage.status, 401, 'Unauthenticated system usage must return 401');
+
+    const resDemoUsage = await request(app).get('/api/v1/system/usage').set('Authorization', `Bearer ${demoOwnerToken}`);
+    assert.strictEqual(resDemoUsage.status, 403, 'Demo owner must be blocked from system usage (403)');
+
+    const resRealUsage = await request(app).get('/api/v1/system/usage').set('Authorization', `Bearer ${ownerToken}`);
+    assert.strictEqual(resRealUsage.status, 200, 'Real owner can access system usage (200)');
+    assert.ok(resRealUsage.body.database.logicalDatabaseBytes > 0, 'Logical DB bytes reported');
+    assert.strictEqual(resRealUsage.body.database.quotaBytes, 500 * 1024 * 1024, '500 MB DB quota');
+    assert.strictEqual(resRealUsage.body.backup.automatedBackupsEnabled, false, 'Automated backups accurately reported false');
+    assert.strictEqual(resRealUsage.body.backup.lastVerifiedBackupAt, null, 'No fake backup timestamp claimed');
+    const usageJson = JSON.stringify(resRealUsage.body);
+    assert.ok(!usageJson.includes('service_role') && !usageJson.includes('postgresql://'), 'No secrets leaked in system usage');
+    console.log('  ✓ PASS: Demo vs Real workspace isolation verified at API & database level');
+
+    // Create a temporary REAL client + project + supplier for real-workspace tests
+    const resTempClient = await request(app)
+      .post('/api/v1/clients')
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({ name: 'Real Test Client', email: `real.client.${Date.now()}@example.com` });
+    assert.strictEqual(resTempClient.status, 201);
+    const realClientId = resTempClient.body.client.id;
+
+    const resTempProj = await request(app)
+      .post('/api/v1/projects')
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({ name: 'Real Test Site', clientId: realClientId, status: 'active', budget: '1000000' });
+    assert.strictEqual(resTempProj.status, 201);
+    const realProjectId = resTempProj.body.project.id;
+
+    const resTempSup = await request(app)
+      .post('/api/v1/suppliers')
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({ name: 'Real Test Supplier', phone: '9000000000' });
+    assert.strictEqual(resTempSup.status, 201);
+    const realSupplierId = resTempSup.body.supplier.id;
+
+    // Demo account cannot access real project ID
+    const resDemoAccessRealProj = await request(app)
+      .get(`/api/v1/projects/${realProjectId}`)
+      .set('Authorization', `Bearer ${demoOwnerToken}`);
+    assert.strictEqual(resDemoAccessRealProj.status, 404, 'Demo account cannot access real project ID (404)');
+
+    const existingSup = await prisma.user.findFirst({ where: { role: 'supervisor', isActive: true } });
+    const supToken = existingSup
+      ? createTestToken(existingSup.id, 'supervisor', existingSup.email)
+      : createTestToken('usr-sup-test', 'supervisor', 'sup.test@buildflow.app');
+
+    // 1. Public signup endpoints must reject with 403
+    const resReg = await request(app)
+      .post('/api/v1/auth/register')
+      .send({ email: 'attacker@example.com', password: 'Password@123', role: 'owner' });
+    assert.strictEqual(resReg.status, 403, 'Public /register must be disabled (403)');
+
+    const resSignup = await request(app)
+      .post('/api/v1/auth/signup')
+      .send({ email: 'attacker@example.com', password: 'Password@123' });
+    assert.strictEqual(resSignup.status, 403, 'Public /signup must be disabled (403)');
+    console.log('  ✓ PASS: Public registration/signup endpoints rejected with 403 Forbidden');
+
+    // 2. Non-owner cannot invite/create users
+    const resNonOwnerInvite = await request(app)
+      .post('/api/v1/users/invite')
+      .set('Authorization', `Bearer ${supToken}`)
+      .send({ name: 'Rogue User', email: 'rogue@example.com', role: 'worker' });
+    assert.strictEqual(resNonOwnerInvite.status, 403, 'Supervisor must be blocked from creating users (403)');
+
+    // 3. Owner cannot create another owner via ordinary user invite endpoint (privilege escalation guard)
+    const resOwnerEscalation = await request(app)
+      .post('/api/v1/users/invite')
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({ name: 'Second Owner', email: 'owner2@example.com', role: 'owner' });
+    assert.strictEqual(resOwnerEscalation.status, 422, 'Creating owner via /users/invite must be rejected (422)');
+    console.log('  ✓ PASS: Owner-only user creation & privilege escalation prevention verified');
+
+    // 4. Owner invites a Supervisor -> inactive until invite accepted
+    const inviteEmail = `stage24.sup.${Date.now()}@buildflow.local`;
+    const resInvite = await request(app)
+      .post('/api/v1/users/invite')
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({
+        name: 'Stage 24 Supervisor',
+        email: inviteEmail,
+        phone: '+91 90000 11111',
+        role: 'supervisor',
+        projectIds: [realProjectId],
+      });
+    assert.strictEqual(resInvite.status, 201, 'Owner invite must return 201');
+    const invitedUserId = resInvite.body.user.id;
+    assert.strictEqual(resInvite.body.user.isActive, false, 'Invited user starts inactive until password setup');
+    const rawToken = resInvite.body.invitation.invitePath.split('token=')[1];
+    assert.ok(rawToken && rawToken.length >= 32, 'Invitation link must contain cryptographic token');
+
+    // Verify invitation metadata endpoint
+    const resVerifyInv = await request(app).get(`/api/v1/auth/invitation/${rawToken}`);
+    assert.strictEqual(resVerifyInv.status, 200, 'Invitation verification returns 200');
+    assert.strictEqual(resVerifyInv.body.invitation.email, inviteEmail);
+
+    // 5. Concurrent single-use invitation acceptance: two simultaneous requests -> only 1 succeeds
+    const [accept1, accept2] = await Promise.all([
+      request(app).post('/api/v1/auth/accept-invite').send({ token: rawToken, password: 'StrongPass@2026' }),
+      request(app).post('/api/v1/auth/accept-invite').send({ token: rawToken, password: 'StrongPass@2026' }),
+    ]);
+    const acceptStatuses = [accept1.status, accept2.status].sort();
+    assert.strictEqual(acceptStatuses[0], 200, 'One concurrent invite acceptance must succeed (200)');
+    assert.ok(
+      acceptStatuses[1] === 409 || acceptStatuses[1] === 410,
+      'Second concurrent invite acceptance must fail (409/410)'
+    );
+    console.log('  ✓ PASS: Single-use invitation token enforced atomically under concurrency');
+
+    // 6. Invited user can now log in
+    const resLoginSup = await request(app)
+      .post('/api/v1/auth/login')
+      .send({ email: inviteEmail, password: 'StrongPass@2026', rememberMe: false });
+    assert.strictEqual(resLoginSup.status, 200, 'Activated user can log in');
+    const supCookie = extractCookies(resLoginSup.headers['set-cookie']);
+
+    // Verify session works
+    const resMeBefore = await request(app).get('/api/v1/auth/me').set('Cookie', supCookie);
+    assert.strictEqual(resMeBefore.status, 200);
+
+    // 7. Owner revokes sessions -> existing cookie immediately rejected (401)
+    const resRevoke = await request(app)
+      .post(`/api/v1/users/${invitedUserId}/revoke-sessions`)
+      .set('Authorization', `Bearer ${ownerToken}`);
+    assert.strictEqual(resRevoke.status, 200);
+
+    const resMeAfterRevoke = await request(app).get('/api/v1/auth/me').set('Cookie', supCookie);
+    assert.strictEqual(resMeAfterRevoke.status, 401, 'Revoked session must immediately return 401');
+
+    // 8. Deactivated user cannot log in or use tokens
+    const resDeactivate = await request(app)
+      .patch(`/api/v1/users/${invitedUserId}/status`)
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({ isActive: false });
+    assert.strictEqual(resDeactivate.status, 200);
+
+    const resLoginDeactivated = await request(app)
+      .post('/api/v1/auth/login')
+      .send({ email: inviteEmail, password: 'StrongPass@2026' });
+    assert.strictEqual(resLoginDeactivated.status, 401, 'Deactivated user must be rejected on login (401)');
+    console.log('  ✓ PASS: Session revocation and account deactivation immediately block access');
+
+    // 9. Persistent audit logs contain recorded events with no credentials/tokens
+    const resAudit = await request(app)
+      .get('/api/v1/audit-logs?limit=20')
+      .set('Authorization', `Bearer ${ownerToken}`);
+    assert.strictEqual(resAudit.status, 200);
+    const actions = (resAudit.body.logs as any[]).map((l) => l.action);
+    assert.ok(actions.includes('USER_INVITED'), 'Audit log must record USER_INVITED');
+    assert.ok(actions.includes('INVITE_ACCEPTED'), 'Audit log must record INVITE_ACCEPTED');
+    assert.ok(actions.includes('USER_SESSIONS_REVOKED'), 'Audit log must record USER_SESSIONS_REVOKED');
+    assert.ok(actions.includes('USER_DEACTIVATED'), 'Audit log must record USER_DEACTIVATED');
+    const serializedAudit = JSON.stringify(resAudit.body.logs);
+    assert.ok(!serializedAudit.includes('StrongPass@2026'), 'Audit log must never expose passwords');
+    assert.ok(!serializedAudit.includes(rawToken), 'Audit log must never expose raw invitation tokens');
+    console.log('  ✓ PASS: Persistent audit logs verified without credential exposure');
+
+    // 10. Concurrent Purchase Order delivery test (prevent over-delivery under race condition)
+    const resConcOrder = await request(app)
+      .post('/api/v1/orders')
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({
+        projectId: realProjectId,
+        supplierId: realSupplierId,
+        orderDate: '2026-11-29',
+        items: [{ materialName: 'Concurrency Steel', unit: 'Tonnes', quantity: 10, rate: 65000 }],
+      });
+    assert.strictEqual(resConcOrder.status, 201);
+    const concOrderId = resConcOrder.body.order.id;
+    const concItemId = resConcOrder.body.order.items[0].id;
+
+    // Two supervisors/users simultaneously deliver 6 tonnes each (total 12 > 10 ordered)
+    const [deliv1, deliv2] = await Promise.all([
+      request(app)
+        .patch(`/api/v1/orders/${concOrderId}/deliveries`)
+        .set('Authorization', `Bearer ${ownerToken}`)
+        .send({ items: [{ itemId: concItemId, receivedQuantity: 6, isDelta: true }] }),
+      request(app)
+        .patch(`/api/v1/orders/${concOrderId}/deliveries`)
+        .set('Authorization', `Bearer ${ownerToken}`)
+        .send({ items: [{ itemId: concItemId, receivedQuantity: 6, isDelta: true }] }),
+    ]);
+    const delivStatuses = [deliv1.status, deliv2.status].sort();
+    assert.strictEqual(delivStatuses[0], 200, 'First concurrent delivery within bounds must succeed (200)');
+    assert.strictEqual(delivStatuses[1], 409, 'Second concurrent delivery exceeding ordered qty must fail (409)');
+    console.log('  ✓ PASS: Concurrent purchase order deliveries prevent over-delivery atomically (409)');
+
+    // Cleanup Stage 24-27 test records (never touch demo records or owner)
+    if (typeof (prisma.purchaseOrder as any).delete === 'function') {
+      await prisma.purchaseOrder.delete({ where: { id: concOrderId } });
+    }
+    await prisma.worker.deleteMany({ where: { userId: invitedUserId } });
+    await prisma.projectAssignment.deleteMany({ where: { userId: invitedUserId } });
+    await prisma.user.delete({ where: { id: invitedUserId } });
+    await prisma.project.deleteMany({ where: { id: realProjectId } });
+    await prisma.client.deleteMany({ where: { id: realClientId } });
+    await prisma.supplier.deleteMany({ where: { id: realSupplierId } });
+    await prisma.auditLog.deleteMany({
+      where: {
+        OR: [{ targetId: invitedUserId }, { actorId: invitedUserId }],
+      },
+    });
+    console.log('  ✓ PASS: Stage 24-27 test fixtures cleaned up');
   }
 
   console.log('\n🎉 All Backend Integration, Security & Integrity Regression Tests Passed!\n');

@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { prisma } from '../lib/prisma.js';
 import { authenticate, authorize } from '../middleware/authenticate.js';
 import { validate } from '../middleware/validate.js';
+import { logAuditEvent } from '../lib/audit.js';
 
 const router = Router();
 router.use(authenticate);
@@ -164,7 +165,7 @@ router.get('/', async (req: Request, res: Response) => {
     const skip = (parseInt(page) - 1) * parseInt(limit);
     const take = parseInt(limit);
 
-    const where: Record<string, unknown> = {};
+    const where: Record<string, unknown> = { isDemo: Boolean(req.user!.isDemo) };
     if (projectId) where.projectId = projectId;
     if (weekStart) where.weekStart = { gte: new Date(weekStart) };
     if (weekEnd) where.weekEnd = { lte: new Date(weekEnd) };
@@ -212,7 +213,9 @@ router.post(
     try {
       const { workerId, projectId, weekStart, weekEnd } = req.body as z.infer<typeof wageRunSchema>;
 
-      const worker = await prisma.worker.findUnique({ where: { id: workerId } });
+      const worker = await prisma.worker.findFirst({
+        where: { id: workerId, isDemo: Boolean(req.user!.isDemo) },
+      });
       if (!worker) {
         res.status(404).json({ error: 'Worker not found' });
         return;
@@ -279,7 +282,9 @@ router.post(
       }
 
       // Check for worker existence
-      const worker = await prisma.worker.findUnique({ where: { id: workerId } });
+      const worker = await prisma.worker.findFirst({
+        where: { id: workerId, isDemo: Boolean(req.user!.isDemo) },
+      });
       if (!worker) {
         res.status(404).json({ error: 'Worker not found' });
         return;
@@ -358,6 +363,18 @@ router.post(
         return record;
       });
 
+      await logAuditEvent({
+        actorId: req.user?.userId,
+        actorEmail: req.user?.email,
+        actorRole: req.user?.role,
+        action: 'WAGE_APPROVED',
+        targetType: 'wage',
+        targetId: wage.id,
+        projectId: projectId || null,
+        ipAddress: req.ip,
+        metadata: { workerId, weekStart, weekEnd, netWage: wage.netWage?.toString() },
+      });
+
       res.status(201).json({ wage });
     } catch (err) {
       console.error('[wages/approve]', err);
@@ -398,7 +415,9 @@ router.post(
   authorize('owner', 'admin'),
   async (req: Request, res: Response) => {
     try {
-      const wage = await prisma.wage.findUnique({ where: { id: req.params.id } });
+      const wage = await prisma.wage.findFirst({
+        where: { id: req.params.id, isDemo: Boolean(req.user!.isDemo) },
+      });
       if (!wage) {
         res.status(404).json({ error: 'Wage record not found' });
         return;

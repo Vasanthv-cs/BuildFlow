@@ -22,6 +22,7 @@ const updateClientSchema = createClientSchema.partial();
 router.get('/', async (req: Request, res: Response) => {
   try {
     const { role, userId } = req.user!;
+    const isDemo = Boolean(req.user!.isDemo);
 
     // Workers cannot access client directories
     if (role === 'worker') {
@@ -43,7 +44,7 @@ router.get('/', async (req: Request, res: Response) => {
     const skip = (parseInt(page) - 1) * parseInt(limit);
     const take = parseInt(limit);
 
-    const where: Record<string, unknown> = {};
+    const where: Record<string, unknown> = { isDemo };
 
     // Supervisors only see clients for projects assigned to them
     if (role === 'supervisor') {
@@ -80,14 +81,15 @@ router.get('/', async (req: Request, res: Response) => {
 router.get('/:id', async (req: Request, res: Response) => {
   try {
     const { role, userId } = req.user!;
+    const isDemo = Boolean(req.user!.isDemo);
 
     if (role === 'worker') {
       res.status(403).json({ error: 'Forbidden: Workers cannot access client details' });
       return;
     }
 
-    const client = await prisma.client.findUnique({
-      where: { id: req.params.id },
+    const client = await prisma.client.findFirst({
+      where: { id: req.params.id, isDemo },
       include: {
         projects: {
           select: { id: true, name: true, status: true, budget: true },
@@ -131,7 +133,9 @@ router.get('/:id', async (req: Request, res: Response) => {
 // POST /api/v1/clients (Owner & Admin only)
 router.post('/', authorize('owner', 'admin'), validate(createClientSchema), async (req: Request, res: Response) => {
   try {
-    const client = await prisma.client.create({ data: req.body });
+    const client = await prisma.client.create({
+      data: { ...req.body, isDemo: Boolean(req.user!.isDemo) },
+    });
     res.status(201).json({ client });
   } catch (err) {
     console.error('[clients/POST]', err);
@@ -142,6 +146,14 @@ router.post('/', authorize('owner', 'admin'), validate(createClientSchema), asyn
 // PATCH /api/v1/clients/:id (Owner & Admin only)
 router.patch('/:id', authorize('owner', 'admin'), validate(updateClientSchema), async (req: Request, res: Response) => {
   try {
+    const existing = await prisma.client.findFirst({
+      where: { id: req.params.id, isDemo: Boolean(req.user!.isDemo) },
+      select: { id: true },
+    });
+    if (!existing) {
+      res.status(404).json({ error: 'Client not found' });
+      return;
+    }
     const client = await prisma.client.update({
       where: { id: req.params.id },
       data: req.body,
@@ -156,6 +168,14 @@ router.patch('/:id', authorize('owner', 'admin'), validate(updateClientSchema), 
 // DELETE /api/v1/clients/:id
 router.delete('/:id', authorize('owner', 'admin'), async (req: Request, res: Response) => {
   try {
+    const existing = await prisma.client.findFirst({
+      where: { id: req.params.id, isDemo: Boolean(req.user!.isDemo) },
+      select: { id: true },
+    });
+    if (!existing) {
+      res.status(404).json({ error: 'Client not found' });
+      return;
+    }
     await prisma.client.delete({ where: { id: req.params.id } });
     res.json({ message: 'Client deleted' });
   } catch (err) {

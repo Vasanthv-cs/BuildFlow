@@ -46,15 +46,15 @@ router.get('/', async (req: Request, res: Response) => {
       return;
     }
 
-    const where = search
-      ? {
-          OR: [
-            { name: { contains: search, mode: 'insensitive' as const } },
-            { role: { contains: search, mode: 'insensitive' as const } },
-            { phone: { contains: search } },
-          ],
-        }
-      : {};
+    const isDemo = Boolean(req.user!.isDemo);
+    const where: Record<string, unknown> = { isDemo };
+    if (search) {
+      where.OR = [
+        { name: { contains: search, mode: 'insensitive' as const } },
+        { role: { contains: search, mode: 'insensitive' as const } },
+        { phone: { contains: search } },
+      ];
+    }
 
     const [workers, total] = await Promise.all([
       prisma.worker.findMany({
@@ -87,8 +87,8 @@ router.get('/:id', async (req: Request, res: Response) => {
       return;
     }
 
-    const worker = await prisma.worker.findUnique({
-      where: { id: req.params.id },
+    const worker = await prisma.worker.findFirst({
+      where: { id: req.params.id, isDemo: Boolean(req.user!.isDemo) },
       include: {
         attendance: { orderBy: { date: 'desc' }, take: 30 },
         wages: { orderBy: { weekStart: 'desc' }, take: 10 },
@@ -123,6 +123,7 @@ router.post(
       const worker = await prisma.worker.create({
         data: {
           ...req.body,
+          isDemo: Boolean(req.user!.isDemo),
           joinDate: req.body.joinDate ? new Date(req.body.joinDate) : null,
           skills: req.body.skills ?? [],
         },
@@ -142,6 +143,14 @@ router.patch(
   validate(workerSchema.partial()),
   async (req: Request, res: Response) => {
     try {
+      const existing = await prisma.worker.findFirst({
+        where: { id: req.params.id, isDemo: Boolean(req.user!.isDemo) },
+        select: { id: true },
+      });
+      if (!existing) {
+        res.status(404).json({ error: 'Worker not found' });
+        return;
+      }
       const worker = await prisma.worker.update({
         where: { id: req.params.id },
         data: {
@@ -160,6 +169,14 @@ router.patch(
 // DELETE /api/v1/workers/:id
 router.delete('/:id', authorize('owner', 'admin'), async (req: Request, res: Response) => {
   try {
+    const existing = await prisma.worker.findFirst({
+      where: { id: req.params.id, isDemo: Boolean(req.user!.isDemo) },
+      select: { id: true },
+    });
+    if (!existing) {
+      res.status(404).json({ error: 'Worker not found' });
+      return;
+    }
     await prisma.worker.update({
       where: { id: req.params.id },
       data: { isActive: false },

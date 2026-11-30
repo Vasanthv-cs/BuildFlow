@@ -7,6 +7,7 @@ export interface AuthPayload {
   userId: string;
   role: string;
   email: string;
+  isDemo?: boolean;
   sessionId?: string;
 }
 
@@ -56,7 +57,7 @@ export async function authenticate(
     // Verify user still exists and is active
     const user = await prisma.user.findUnique({
       where: { id: payload.userId },
-      select: { id: true, role: true, email: true, isActive: true },
+      select: { id: true, role: true, email: true, isActive: true, isDemo: true },
     });
 
     if (!user || !user.isActive) {
@@ -64,7 +65,13 @@ export async function authenticate(
       return;
     }
 
-    req.user = { userId: user.id, role: user.role, email: user.email, sessionId: payload.sessionId };
+    req.user = {
+      userId: user.id,
+      role: user.role,
+      email: user.email,
+      isDemo: Boolean(user.isDemo),
+      sessionId: payload.sessionId,
+    };
     next();
   } catch {
     res.status(401).json({ error: 'Invalid or expired token' });

@@ -34,7 +34,7 @@ router.get('/', async (req: Request, res: Response) => {
     const skip = (parseInt(page) - 1) * parseInt(limit);
     const take = parseInt(limit);
 
-    const where: Record<string, unknown> = {};
+    const where: Record<string, unknown> = { isDemo: Boolean(req.user!.isDemo) };
     if (projectId) where.projectId = projectId;
     if (status) where.status = status;
 
@@ -83,6 +83,7 @@ router.post(
       const payment = await prisma.clientPayment.create({
         data: {
           ...req.body,
+          isDemo: Boolean(req.user!.isDemo),
           date: new Date(req.body.date),
           recordedById: req.user!.userId,
         },

@@ -36,7 +36,7 @@ router.get('/', async (req: Request, res: Response) => {
     const skip = (parseInt(page) - 1) * parseInt(limit);
     const take = parseInt(limit);
 
-    const where: Record<string, unknown> = {};
+    const where: Record<string, unknown> = { isDemo: Boolean(req.user!.isDemo) };
 
     // Supervisor access control: must be assigned to the requested project, or scoped to assigned projects
     if (role === 'supervisor') {
@@ -98,8 +98,8 @@ router.get('/:id', async (req: Request, res: Response) => {
       return;
     }
 
-    const expense = await prisma.expense.findUnique({
-      where: { id: req.params.id },
+    const expense = await prisma.expense.findFirst({
+      where: { id: req.params.id, isDemo: Boolean(req.user!.isDemo) },
       include: { project: { select: { id: true, name: true } } },
     });
 
@@ -159,6 +159,7 @@ router.post(
       const expense = await prisma.expense.create({
         data: {
           ...req.body,
+          isDemo: Boolean(req.user!.isDemo),
           date: new Date(req.body.date),
           recordedById: userId,
         },

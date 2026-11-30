@@ -23,6 +23,7 @@ async function main() {
       passwordHash: ownerHash,
       role: 'owner',
       isActive: true,
+      isDemo: true,
     },
   });
   console.log('  ✓ Owner:', owner.email);
@@ -38,6 +39,7 @@ async function main() {
       passwordHash: adminHash,
       role: 'admin',
       isActive: true,
+      isDemo: true,
     },
   });
   console.log('  ✓ Admin:', admin.email);
@@ -53,6 +55,7 @@ async function main() {
       passwordHash: supHash,
       role: 'supervisor',
       isActive: true,
+      isDemo: true,
     },
   });
   await prisma.worker.upsert({
@@ -66,6 +69,7 @@ async function main() {
       dailyWage: '1200.00',
       overtimeMultiplier: '1.5',
       isActive: true,
+      isDemo: true,
     },
   });
   console.log('  ✓ Supervisor:', supervisorUser.email);
@@ -81,6 +85,7 @@ async function main() {
       passwordHash: workerHash,
       role: 'worker',
       isActive: true,
+      isDemo: true,
     },
   });
   await prisma.worker.upsert({
@@ -95,6 +100,7 @@ async function main() {
       overtimeMultiplier: '1.5',
       skills: ['Masonry', 'Plastering'],
       isActive: true,
+      isDemo: true,
     },
   });
   console.log('  ✓ Worker:', workerUser.email);
@@ -110,6 +116,7 @@ async function main() {
       passwordHash: clientHash,
       role: 'client',
       isActive: true,
+      isDemo: true,
     },
   });
   const clientRecord = await prisma.client.upsert({
@@ -122,6 +129,7 @@ async function main() {
       phone: '9876543212',
       address: 'Mumbai, Maharashtra',
       isActive: true,
+      isDemo: true,
     },
   });
   console.log('  ✓ Client:', clientUser.email);
@@ -140,6 +148,7 @@ async function main() {
       description: 'Two bedroom residential construction project',
       startDate: new Date('2026-01-15'),
       endDate: new Date('2026-12-31'),
+      isDemo: true,
     },
   });
   console.log('  ✓ Demo project:', demoProject.name);
@@ -156,6 +165,7 @@ async function main() {
       email: 'supplies@buildmart.com',
       category: 'Building Materials',
       isActive: true,
+      isDemo: true,
     },
   });
   console.log('  ✓ Demo supplier:', supplier.name);
@@ -172,6 +182,7 @@ async function main() {
       minimumStock: '50',
       currentStock: '120',
       unitCost: '380.00',
+      isDemo: true,
     },
   });
   console.log('  ✓ Demo material created');

@@ -63,7 +63,7 @@ router.get('/', async (req: Request, res: Response) => {
     const skip = (parseInt(page, 10) - 1) * parseInt(limit, 10);
     const take = parseInt(limit, 10);
 
-    const where: Record<string, unknown> = {};
+    const where: Record<string, unknown> = { isDemo: Boolean(req.user!.isDemo) };
 
     if (role === 'supervisor') {
       if (projectId) {
@@ -138,8 +138,8 @@ router.get('/:id', async (req: Request, res: Response) => {
       return;
     }
 
-    const order = await prisma.purchaseOrder.findUnique({
-      where: { id: req.params.id },
+    const order = await prisma.purchaseOrder.findFirst({
+      where: { id: req.params.id, isDemo: Boolean(req.user!.isDemo) },
       include: {
         project: { select: { id: true, name: true } },
         supplier: { select: { id: true, name: true, phone: true } },
@@ -210,6 +210,16 @@ router.post(
         }
       }
 
+      const isDemo = Boolean(req.user!.isDemo);
+      const [projExists, supExists] = await Promise.all([
+        prisma.project.findFirst({ where: { id: projectId, isDemo }, select: { id: true } }),
+        prisma.supplier.findFirst({ where: { id: supplierId, isDemo }, select: { id: true } }),
+      ]);
+      if (!projExists || !supExists) {
+        res.status(404).json({ error: 'Project or supplier not found in your workspace' });
+        return;
+      }
+
       // Generate order number if not specified
       let orderNumber = inputOrderNumber?.trim();
       if (!orderNumber) {
@@ -255,6 +265,7 @@ router.post(
           orderNumber,
           projectId,
           supplierId,
+          isDemo,
           orderDate: new Date(orderDate),
           expectedDeliveryDate: expectedDeliveryDate ? new Date(expectedDeliveryDate) : null,
           actualDeliveryDate: actualDeliveryDate ? new Date(actualDeliveryDate) : null,
@@ -296,8 +307,8 @@ router.patch(
       }
 
       const txResult = await prisma.$transaction(async (tx) => {
-        const order = await tx.purchaseOrder.findUnique({
-          where: { id: req.params.id },
+        const order = await tx.purchaseOrder.findFirst({
+          where: { id: req.params.id, isDemo: Boolean(req.user!.isDemo) },
           include: { items: true },
         });
 
@@ -424,14 +435,15 @@ router.patch(
   async (req: Request, res: Response) => {
     try {
       const { role, userId } = req.user!;
-      const existingOrder = await prisma.purchaseOrder.findUnique({
-        where: { id: req.params.id },
+      const existingOrder = await prisma.purchaseOrder.findFirst({
+        where: { id: req.params.id, isDemo: Boolean(req.user!.isDemo) },
         select: { id: true, projectId: true },
       });
       if (!existingOrder) {
         res.status(404).json({ error: 'Order not found' });
         return;
       }
+
       if (role === 'supervisor') {
         const assignment = await prisma.projectAssignment.findUnique({
           where: {

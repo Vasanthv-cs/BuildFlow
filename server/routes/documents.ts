@@ -5,6 +5,7 @@ import fs from 'fs';
 import { prisma } from '../lib/prisma.js';
 import { authenticate, authorize } from '../middleware/authenticate.js';
 import { uploadFile, downloadFile, deleteFile } from '../lib/storage.js';
+import { logAuditEvent } from '../lib/audit.js';
 
 const router = Router();
 
@@ -111,7 +112,10 @@ router.get('/download', authenticate, async (req: Request, res: Response) => {
     }
 
     const doc = await prisma.document.findFirst({
-      where: id ? { id } : { storageKey: key },
+      where: {
+        ...(id ? { id } : { storageKey: key }),
+        isDemo: Boolean(req.user!.isDemo),
+      },
       include: {
         project: {
           include: {
@@ -222,7 +226,7 @@ router.get('/', async (req: Request, res: Response) => {
     const skip = (parseInt(page, 10) - 1) * parseInt(limit, 10);
     const take = parseInt(limit, 10);
 
-    const where: Record<string, unknown> = {};
+    const where: Record<string, unknown> = { isDemo: Boolean(req.user!.isDemo) };
 
     if (category) {
       where.category = category;
@@ -344,10 +348,23 @@ router.post(
           projectId: projectId || null,
           progressReportId: progressReportId || null,
           uploadedById: userId,
+          isDemo: Boolean(req.user!.isDemo),
         },
         include: {
           project: { select: { id: true, name: true } },
         },
+      });
+
+      await logAuditEvent({
+        actorId: userId,
+        actorEmail: req.user?.email,
+        actorRole: req.user?.role,
+        action: 'DOCUMENT_UPLOADED',
+        targetType: 'document',
+        targetId: doc.id,
+        projectId: projectId || null,
+        ipAddress: req.ip,
+        metadata: { name: doc.name, mimeType: doc.mimeType, size: doc.size, category: doc.category },
       });
 
       res.status(201).json({ document: doc });
@@ -361,8 +378,8 @@ router.post(
 // DELETE /api/v1/documents/:id - delete document
 router.delete('/:id', authorize('owner', 'admin'), async (req: Request, res: Response) => {
   try {
-    const doc = await prisma.document.findUnique({
-      where: { id: req.params.id },
+    const doc = await prisma.document.findFirst({
+      where: { id: req.params.id, isDemo: Boolean(req.user!.isDemo) },
     });
 
     if (!doc) {
@@ -372,6 +389,18 @@ router.delete('/:id', authorize('owner', 'admin'), async (req: Request, res: Res
 
     await deleteFile(doc.storageKey);
     await prisma.document.delete({ where: { id: req.params.id } });
+
+    await logAuditEvent({
+      actorId: req.user?.userId,
+      actorEmail: req.user?.email,
+      actorRole: req.user?.role,
+      action: 'DOCUMENT_DELETED',
+      targetType: 'document',
+      targetId: doc.id,
+      projectId: doc.projectId,
+      ipAddress: req.ip,
+      metadata: { name: doc.name, storageKey: doc.storageKey },
+    });
 
     res.json({ message: 'Document deleted' });
   } catch (err) {

@@ -86,16 +86,57 @@ model User {
   name         String
   role         UserRole
   isActive     Boolean  @default(true)
+  isDemo       Boolean  @default(false)
   phone        String?
   avatarUrl    String?
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 
-  worker   Worker?
-  client   Client?
-  sessions Session[]
+  worker      Worker?
+  client      Client?
+  sessions    Session[]
+  invitations UserInvitation[]
 
   @@map("users")
+}
+
+model UserInvitation {
+  id          String    @id @default(cuid())
+  userId      String
+  email       String
+  role        UserRole
+  tokenHash   String    @unique
+  expiresAt   DateTime
+  acceptedAt  DateTime?
+  revokedAt   DateTime?
+  createdById String
+  createdAt   DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([email])
+  @@map("user_invitations")
+}
+
+model AuditLog {
+  id         String   @id @default(cuid())
+  actorId    String?
+  actorEmail String?
+  actorRole  String?
+  action     String
+  targetType String
+  targetId   String?
+  projectId  String?
+  ipAddress  String?
+  metadata   Json?
+  createdAt  DateTime @default(now())
+
+  @@index([actorId])
+  @@index([action])
+  @@index([projectId])
+  @@index([createdAt])
+  @@map("audit_logs")
 }
 
 model Session {
@@ -121,6 +162,7 @@ model Client {
   gstNumber String?
   notes     String?
   isActive  Boolean  @default(true)
+  isDemo    Boolean  @default(false)
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
@@ -143,6 +185,7 @@ model Project {
   budget      Decimal?      @db.Decimal(14, 2)
   address     String?
   description String?
+  isDemo      Boolean       @default(false)
   createdAt   DateTime      @default(now())
   updatedAt   DateTime      @updatedAt
 
@@ -193,6 +236,7 @@ model Worker {
   emergencyContact   String?
   notes              String?
   isActive           Boolean   @default(true)
+  isDemo             Boolean   @default(false)
   createdAt          DateTime  @default(now())
   updatedAt          DateTime  @updatedAt
 
@@ -216,6 +260,7 @@ model Attendance {
   checkIn   String?
   checkOut  String?
   notes     String?
+  isDemo    Boolean          @default(false)
   createdAt DateTime         @default(now())
   updatedAt DateTime         @updatedAt
 
@@ -246,6 +291,7 @@ model Wage {
   approvedById String?
   paidAt       DateTime?
   notes        String?
+  isDemo       Boolean    @default(false)
   createdAt    DateTime   @default(now())
   updatedAt    DateTime   @updatedAt
 
@@ -265,6 +311,7 @@ model Advance {
   status       AdvanceStatus @default(pending)
   notes        String?
   recordedById String?
+  isDemo       Boolean       @default(false)
   createdAt    DateTime      @default(now())
 
   worker Worker @relation(fields: [workerId], references: [id])
@@ -317,6 +364,7 @@ model Expense {
   billNumber    String?
   notes         String?
   recordedById  String?
+  isDemo        Boolean        @default(false)
   createdAt     DateTime       @default(now())
   updatedAt     DateTime       @updatedAt
 
@@ -339,6 +387,7 @@ model Material {
   currentStock Decimal  @default(0) @db.Decimal(12, 3)
   unitCost     Decimal? @db.Decimal(10, 2)
   isActive     Boolean  @default(true)
+  isDemo       Boolean  @default(false)
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 
@@ -362,6 +411,7 @@ model MaterialTransaction {
   date          DateTime
   notes         String?
   recordedById  String?
+  isDemo        Boolean         @default(false)
   createdAt     DateTime        @default(now())
 
   material Material  @relation(fields: [materialId], references: [id])
@@ -387,6 +437,7 @@ model Supplier {
   bankDetails   String?
   notes         String?
   isActive      Boolean  @default(true)
+  isDemo        Boolean  @default(false)
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
 
@@ -408,6 +459,7 @@ model SupplierPayment {
   invoiceNumber   String?
   notes           String?
   recordedById    String?
+  isDemo          Boolean        @default(false)
   createdAt       DateTime       @default(now())
 
   supplier Supplier @relation(fields: [supplierId], references: [id])
@@ -430,6 +482,7 @@ model ClientPayment {
   invoiceNumber   String?
   notes           String?
   recordedById    String?
+  isDemo          Boolean        @default(false)
   createdAt       DateTime       @default(now())
   updatedAt       DateTime       @updatedAt
 
@@ -460,6 +513,7 @@ model ProgressReport {
   approvedById      String?
   approvedAt        DateTime?
   submittedById     String?
+  isDemo            Boolean   @default(false)
   createdAt         DateTime  @default(now())
   updatedAt         DateTime  @updatedAt
 
@@ -484,6 +538,7 @@ model Document {
   publicUrl        String?
   category         String? // drawing, invoice, photo, agreement, etc.
   uploadedById     String?
+  isDemo           Boolean  @default(false)
   createdAt        DateTime @default(now())
 
   project        Project?        @relation(fields: [projectId], references: [id])
@@ -507,6 +562,7 @@ model PurchaseOrder {
   totalAmount          Decimal       @default(0) @db.Decimal(14, 2)
   notes                String?
   attachmentUrl        String?
+  isDemo               Boolean       @default(false)
   createdAt            DateTime      @default(now())
   updatedAt            DateTime      @updatedAt
 
@@ -556,6 +612,7 @@ model SupplierRate {
   location      String?
   notes         String?
   attachmentUrl String?
+  isDemo        Boolean  @default(false)
   createdAt     DateTime @default(now())
 
   supplier Supplier  @relation(fields: [supplierId], references: [id], onDelete: Cascade)

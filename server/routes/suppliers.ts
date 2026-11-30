@@ -56,7 +56,8 @@ router.get('/', async (req: Request, res: Response) => {
     const skip = (parseInt(page) - 1) * parseInt(limit);
     const take = parseInt(limit);
 
-    const where: Record<string, unknown> = {};
+    const isDemo = Boolean(req.user!.isDemo);
+    const where: Record<string, unknown> = { isDemo };
     if (category) where.category = category;
     if (search) {
       where.OR = [
@@ -93,7 +94,9 @@ router.post(
   validate(supplierSchema),
   async (req: Request, res: Response) => {
     try {
-      const supplier = await prisma.supplier.create({ data: req.body });
+      const supplier = await prisma.supplier.create({
+        data: { ...req.body, isDemo: Boolean(req.user!.isDemo) },
+      });
       res.status(201).json({ supplier });
     } catch (err) {
       console.error('[suppliers/POST]', err);
@@ -115,7 +118,8 @@ router.get('/rates/compare', async (req: Request, res: Response) => {
 
     const { materialName, unit } = req.query as Record<string, string>;
 
-    const where: Record<string, unknown> = {};
+    const isDemo = Boolean(req.user!.isDemo);
+    const where: Record<string, unknown> = { isDemo };
     if (materialName) {
       where.materialName = { contains: materialName, mode: 'insensitive' };
     }
@@ -238,7 +242,8 @@ router.get('/rates', async (req: Request, res: Response) => {
     const skip = (parseInt(page, 10) - 1) * parseInt(limit, 10);
     const take = parseInt(limit, 10);
 
-    const where: Record<string, unknown> = {};
+    const isDemo = Boolean(req.user!.isDemo);
+    const where: Record<string, unknown> = { isDemo };
     if (supplierId) where.supplierId = supplierId;
     if (projectId) where.projectId = projectId;
     if (category) where.category = category;
@@ -349,7 +354,8 @@ router.get('/payments', async (req: Request, res: Response) => {
     const skip = (parseInt(page) - 1) * parseInt(limit);
     const take = parseInt(limit);
 
-    const where: Record<string, unknown> = {};
+    const isDemo = Boolean(req.user!.isDemo);
+    const where: Record<string, unknown> = { isDemo };
     if (supplierId) where.supplierId = supplierId;
 
     const [payments, total] = await Promise.all([

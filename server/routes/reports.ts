@@ -36,7 +36,7 @@ router.get('/progress', async (req: Request, res: Response) => {
     const skip = (parseInt(page) - 1) * parseInt(limit);
     const take = parseInt(limit);
 
-    const where: Record<string, unknown> = {};
+    const where: Record<string, unknown> = { isDemo: Boolean(req.user!.isDemo) };
     if (projectId) where.projectId = projectId;
 
     if (role === 'supervisor') {
@@ -110,6 +110,7 @@ router.post(
       const report = await prisma.progressReport.create({
         data: {
           ...req.body,
+          isDemo: Boolean(req.user!.isDemo),
           supervisorId,
           weekStart: new Date(req.body.weekStart),
           weekEnd: new Date(req.body.weekEnd),
@@ -152,7 +153,7 @@ router.get('/financial-summary', authorize('owner', 'admin'), async (req: Reques
   try {
     const { projectId, startDate, endDate } = req.query as Record<string, string>;
 
-    const where: Record<string, unknown> = {};
+    const where: Record<string, unknown> = { isDemo: Boolean(req.user!.isDemo) };
     if (projectId) where.projectId = projectId;
     if (startDate || endDate) {
       where.date = {
@@ -165,7 +166,10 @@ router.get('/financial-summary', authorize('owner', 'admin'), async (req: Reques
       prisma.expense.aggregate({ where, _sum: { amount: true }, _count: true }),
       prisma.clientPayment.aggregate({ where, _sum: { amount: true }, _count: true }),
       prisma.wage.aggregate({
-        where: projectId ? { projectId } : {},
+        where: {
+          isDemo: Boolean(req.user!.isDemo),
+          ...(projectId ? { projectId } : {}),
+        },
         _sum: { netWage: true },
         _count: true,
       }),
@@ -229,10 +233,11 @@ router.get('/construction-analytics', async (req: Request, res: Response) => {
       }
     }
 
-    const orderWhere: Record<string, unknown> = {};
-    const expenseWhere: Record<string, unknown> = {};
-    const wageWhere: Record<string, unknown> = {};
-    const attendanceWhere: Record<string, unknown> = {};
+    const isDemo = Boolean(req.user!.isDemo);
+    const orderWhere: Record<string, unknown> = { isDemo };
+    const expenseWhere: Record<string, unknown> = { isDemo };
+    const wageWhere: Record<string, unknown> = { isDemo };
+    const attendanceWhere: Record<string, unknown> = { isDemo };
 
     if (projectFilterId) {
       orderWhere.projectId = projectFilterId;
@@ -276,12 +281,18 @@ router.get('/construction-analytics', async (req: Request, res: Response) => {
         },
       }),
       prisma.purchaseOrderItem.findMany({
-        where: projectFilterId ? { order: { projectId: projectFilterId } } : {},
+        where: {
+          order: {
+            isDemo,
+            ...(projectFilterId ? { projectId: projectFilterId } : {}),
+          },
+        },
         include: {
           order: { select: { id: true, orderNumber: true, orderDate: true, supplier: { select: { name: true } } } },
         },
       }),
       prisma.project.findMany({
+        where: { isDemo },
         select: { id: true, name: true, status: true, budget: true },
       }),
     ]);
