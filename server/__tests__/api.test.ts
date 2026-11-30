@@ -2326,14 +2326,11 @@ async function runTests() {
     await prisma.worker.deleteMany({ where: { userId: invitedUserId } });
     await prisma.projectAssignment.deleteMany({ where: { userId: invitedUserId } });
     await prisma.user.delete({ where: { id: invitedUserId } });
-    await prisma.project.deleteMany({ where: { id: realProjectId } });
-    await prisma.client.deleteMany({ where: { id: realClientId } });
-    await prisma.supplier.deleteMany({ where: { id: realSupplierId } });
-    await prisma.auditLog.deleteMany({
-      where: {
-        OR: [{ targetId: invitedUserId }, { actorId: invitedUserId }],
-      },
-    });
+    await prisma.project.deleteMany({ where: { name: 'Real Test Site' } });
+    await prisma.client.deleteMany({ where: { name: 'Real Test Client' } });
+    await prisma.supplier.deleteMany({ where: { name: 'Real Test Supplier' } });
+    await prisma.worker.deleteMany({ where: { name: 'Stage 24 Supervisor' } });
+    await prisma.user.deleteMany({ where: { email: { contains: 'stage24.sup' } } });
     console.log('  ✓ PASS: Stage 24-27 test fixtures cleaned up');
   }
 

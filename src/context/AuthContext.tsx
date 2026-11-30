@@ -263,6 +263,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           title: `${user.role.toUpperCase()} (Authenticated)`,
           initials: user.role.slice(0, 2).toUpperCase(),
           assignedProjectIds: [] as string[],
+          isDemo: Boolean(user.isDemo),
         });
       })
       .catch(() => {
@@ -310,6 +311,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             title: `${res.user.role.toUpperCase()} (Authenticated)`,
             initials: (res.user.name || res.user.role).slice(0, 2).toUpperCase(),
             assignedProjectIds: [] as string[],
+            isDemo: Boolean(res.user.isDemo),
           };
           persistUser(authUser);
           return { ok: true, user: authUser };

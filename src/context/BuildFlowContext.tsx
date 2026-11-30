@@ -97,7 +97,7 @@ import {
   documentsApi,
   ApiError,
 } from '@/src/services/apiClient';
-import { isDemoAuthEnabled } from '@/src/context/AuthContext';
+import { isDemoAuthEnabled, useAuth } from '@/src/context/AuthContext';
 
 export function backendProjectToFrontend(bp: any): Project {
   const statusMap: Record<string, ProjectStatus> = {
@@ -897,7 +897,10 @@ export interface BuildFlowContextValue {
 const BuildFlowContext = createContext<BuildFlowContextValue | null>(null);
 
 export function BuildFlowProvider({ children }: { children: React.ReactNode }) {
-  const isDemo = isDemoAuthEnabled();
+  const { currentUser } = useAuth();
+  // Demo mock data is ONLY loaded if the authenticated user is an explicit demo user (isDemo === true)
+  // Real owner (vasanthvvt@gmail.com) and non-demo accounts MUST NEVER receive sample mock data.
+  const isDemo = Boolean(currentUser?.isDemo);
   const [projects, setProjects] = useState<Project[]>(() => (isDemo ? INITIAL_PROJECTS : []));
   const [customers, setCustomers] = useState<Customer[]>(() => (isDemo ? INITIAL_CUSTOMERS : []));
   const [rawWorkers, setRawWorkers] = useState<Worker[]>(() => (isDemo ? WORKFORCE_MASTER_WORKERS : []));
@@ -912,27 +915,27 @@ export function BuildFlowProvider({ children }: { children: React.ReactNode }) {
   );
   const [rawWages, setRawWages] = useState<any[]>([]);
 
-  const [projectsLoading, setProjectsLoading] = useState<boolean>(!isDemoAuthEnabled());
+  const [projectsLoading, setProjectsLoading] = useState<boolean>(!isDemo);
   const [projectsError, setProjectsError] = useState<string | null>(null);
-  const [clientsLoading, setClientsLoading] = useState<boolean>(!isDemoAuthEnabled());
+  const [clientsLoading, setClientsLoading] = useState<boolean>(!isDemo);
   const [clientsError, setClientsError] = useState<string | null>(null);
-  const [workersLoading, setWorkersLoading] = useState<boolean>(!isDemoAuthEnabled());
+  const [workersLoading, setWorkersLoading] = useState<boolean>(!isDemo);
   const [workersError, setWorkersError] = useState<string | null>(null);
-  const [attendanceLoading, setAttendanceLoading] = useState<boolean>(!isDemoAuthEnabled());
+  const [attendanceLoading, setAttendanceLoading] = useState<boolean>(!isDemo);
   const [attendanceError, setAttendanceError] = useState<string | null>(null);
-  const [wagesLoading, setWagesLoading] = useState<boolean>(!isDemoAuthEnabled());
+  const [wagesLoading, setWagesLoading] = useState<boolean>(!isDemo);
   const [wagesError, setWagesError] = useState<string | null>(null);
-  const [materialsLoading, setMaterialsLoading] = useState<boolean>(!isDemoAuthEnabled());
+  const [materialsLoading, setMaterialsLoading] = useState<boolean>(!isDemo);
   const [materialsError, setMaterialsError] = useState<string | null>(null);
-  const [suppliersLoading, setSuppliersLoading] = useState<boolean>(!isDemoAuthEnabled());
+  const [suppliersLoading, setSuppliersLoading] = useState<boolean>(!isDemo);
   const [suppliersError, setSuppliersError] = useState<string | null>(null);
-  const [expensesLoading, setExpensesLoading] = useState<boolean>(!isDemoAuthEnabled());
+  const [expensesLoading, setExpensesLoading] = useState<boolean>(!isDemo);
   const [expensesError, setExpensesError] = useState<string | null>(null);
-  const [paymentsLoading, setPaymentsLoading] = useState<boolean>(!isDemoAuthEnabled());
+  const [paymentsLoading, setPaymentsLoading] = useState<boolean>(!isDemo);
   const [paymentsError, setPaymentsError] = useState<string | null>(null);
-  const [reportsLoading, setReportsLoading] = useState<boolean>(!isDemoAuthEnabled());
+  const [reportsLoading, setReportsLoading] = useState<boolean>(!isDemo);
   const [reportsError, setReportsError] = useState<string | null>(null);
-  const [documentsLoading, setDocumentsLoading] = useState<boolean>(!isDemoAuthEnabled());
+  const [documentsLoading, setDocumentsLoading] = useState<boolean>(!isDemo);
   const [documentsError, setDocumentsError] = useState<string | null>(null);
 
   const refreshProjects = useCallback(async () => {

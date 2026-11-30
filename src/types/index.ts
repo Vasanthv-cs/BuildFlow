@@ -29,6 +29,7 @@ export interface AuthUser {
   role: AppRole;
   title: string;
   initials: string;
+  isDemo?: boolean;
   /** Projects this user is allowed to view/manage (for supervisor / client / worker) */
   assignedProjectIds: string[];
   /** Linked worker entity id when role === 'worker' */

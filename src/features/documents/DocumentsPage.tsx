@@ -200,13 +200,13 @@ export function DocumentsPage() {
     });
 
     const combined = [...localAddedDocs, ...fromContext];
-    if (isDemoAuthEnabled()) {
+    if (Boolean(currentUser?.isDemo)) {
       const existingIds = new Set(combined.map((d) => d.id));
       const demoItems = DEMO_EXTRA_DOCUMENTS.filter((d) => !existingIds.has(d.id));
       return [...combined, ...demoItems];
     }
     return combined;
-  }, [rawDocs, localAddedDocs]);
+  }, [rawDocs, localAddedDocs, currentUser?.isDemo]);
 
   // Filters state
   const [searchQuery, setSearchQuery] = useState('');
@@ -320,7 +320,7 @@ export function DocumentsPage() {
         setIsUploading(false);
         return;
       }
-    } else if (isDemoAuthEnabled()) {
+    } else if (Boolean(currentUser?.isDemo)) {
       const newDoc: DocumentItem = {
         id: `doc-${Date.now()}`,
         projectId: formProjectId,

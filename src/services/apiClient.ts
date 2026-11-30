@@ -78,7 +78,7 @@ function buildQuery(params?: Record<string, string | number | boolean | undefine
 // ── Auth API ─────────────────────────────────────────────────────────────────
 export const authApi = {
   login: (data: { email: string; password: string; rememberMe?: boolean }) =>
-    request<{ user: { id: string; email: string; name: string; role: string } }>('/api/v1/auth/login', {
+    request<{ user: { id: string; email: string; name: string; role: string; isDemo?: boolean } }>('/api/v1/auth/login', {
       method: 'POST',
       body: JSON.stringify(data),
       timeoutMs: 45000,
@@ -96,7 +96,7 @@ export const authApi = {
     }),
 
   getMe: () =>
-    request<{ user: { userId: string; role: string; email: string } }>('/api/v1/auth/me', {
+    request<{ user: { userId: string; role: string; email: string; isDemo?: boolean } }>('/api/v1/auth/me', {
       timeoutMs: 6000,
     }),
 

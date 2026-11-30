@@ -84,7 +84,7 @@ export function DashboardPage() {
   const [dateRange, setDateRange] = useState<DateRangeFilter>('all');
   const [alertTab, setAlertTab] = useState<AlertCategory>('all');
 
-  const firstName = currentUser?.fullName.split(' ')[0] ?? 'Vikram';
+  const firstName = currentUser?.fullName?.split(' ')[0] ?? (currentUser?.email ? currentUser.email.split('@')[0] : 'Owner');
 
   const projectMap = useMemo(
     () => new Map(projects.map((p) => [p.id, p])),

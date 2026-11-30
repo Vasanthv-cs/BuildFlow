@@ -23,6 +23,7 @@ export const DEMO_USERS: AuthUser[] = [
     role: 'owner',
     title: 'Managing Director · Owner',
     initials: 'VM',
+    isDemo: true,
     assignedProjectIds: ['proj-1', 'proj-2', 'proj-3'],
   },
   {
@@ -34,6 +35,7 @@ export const DEMO_USERS: AuthUser[] = [
     role: 'supervisor',
     title: 'Senior Site Supervisor',
     initials: 'PG',
+    isDemo: true,
     // Scoped strictly to assigned sites proj-1 & proj-2 (cannot see proj-3)
     assignedProjectIds: ['proj-1', 'proj-2'],
   },
@@ -46,6 +48,7 @@ export const DEMO_USERS: AuthUser[] = [
     role: 'worker',
     title: 'Mason / Masteri (WRK-001)',
     initials: 'RM',
+    isDemo: true,
     assignedProjectIds: ['proj-1', 'proj-2'],
     linkedWorkerId: 'wrk-1',
   },
@@ -58,6 +61,7 @@ export const DEMO_USERS: AuthUser[] = [
     role: 'client',
     title: 'Homeowner · Kulkarni G+2 Residence',
     initials: 'SK',
+    isDemo: true,
     assignedProjectIds: ['proj-1'],
     linkedCustomerId: 'cust-1',
   },
