@@ -233,8 +233,10 @@ model Worker {
   overtimeMultiplier Decimal   @default(1.5) @db.Decimal(4, 2)
   joinDate           DateTime?
   skills             String[]  @default([])
-  emergencyContact   String?
-  notes              String?
+  emergencyContact    String?
+  aadhaarLast4        String?   @db.VarChar(4)
+  alternativeWorkerId String?   @db.VarChar(64)
+  notes               String?
   isActive           Boolean   @default(true)
   isDemo             Boolean   @default(false)
   createdAt          DateTime  @default(now())

@@ -218,6 +218,8 @@ export function backendWorkerToFrontend(bw: any): Worker {
     attendanceToday: 'Present',
     daysWorkedThisMonth: 0,
     pendingWages: 0,
+    aadhaarLast4: bw.aadhaarLast4 ?? null,
+    alternativeWorkerId: bw.alternativeWorkerId ?? null,
     notes: bw.notes || '',
   };
 }
@@ -234,6 +236,8 @@ export function frontendWorkerToBackendPayload(values: WorkerCreatePayload) {
         ? String(values.dailyWage)
         : '750',
     joinDate: values.joinedDate ? new Date(values.joinedDate).toISOString() : undefined,
+    aadhaarLast4: values.aadhaarLast4 ? values.aadhaarLast4.trim() : null,
+    alternativeWorkerId: values.alternativeWorkerId ? values.alternativeWorkerId.trim() : null,
     notes: values.notes?.trim() || undefined,
   };
 }
@@ -611,6 +615,8 @@ export interface WorkerCreatePayload {
   assignedProjectIds?: string[];
   active?: boolean;
   loginUsername?: string;
+  aadhaarLast4?: string | null;
+  alternativeWorkerId?: string | null;
   accountStatus?: WorkerAccountStatus;
   notes?: string;
 }
@@ -2672,6 +2678,10 @@ export function BuildFlowProvider({ children }: { children: React.ReactNode }) {
           backendPayload.dailyWage = String(patch.individualDailySalary);
         } else if (patch.dailyWage != null) {
           backendPayload.dailyWage = String(patch.dailyWage);
+        }
+        if (patch.aadhaarLast4 !== undefined) backendPayload.aadhaarLast4 = patch.aadhaarLast4;
+        if (patch.alternativeWorkerId !== undefined) {
+          backendPayload.alternativeWorkerId = patch.alternativeWorkerId;
         }
         if (patch.notes !== undefined) backendPayload.notes = patch.notes.trim();
 

@@ -1,11 +1,7 @@
 import React from 'react';
 import { Navigate, useLocation, useParams } from 'react-router-dom';
 import { useAuth } from '@/src/context/AuthContext';
-import {
-  canUserAccessPath,
-  canUserAccessProject,
-  ROLE_LABELS,
-} from '@/src/config/permissions';
+import { ROLE_DEFAULT_HOME, canUserAccessPath, canUserAccessProject, ROLE_LABELS } from '@/src/config/permissions';
 import type { AppRole } from '@/src/types';
 import { UnauthorizedPage } from './UnauthorizedPage';
 
@@ -20,9 +16,17 @@ export function RoleRouteGuard({
   allowedRoles,
   enforceProjectParam = false,
 }: RoleRouteGuardProps) {
-  const { currentUser } = useAuth();
+  const { currentUser, authLoading } = useAuth();
   const location = useLocation();
   const params = useParams<{ projectId?: string }>();
+
+  if (authLoading) {
+    return (
+      <div className="min-h-screen bg-[#F4F0E8] flex items-center justify-center text-sm text-[#57564F]">
+        Verifying session...
+      </div>
+    );
+  }
 
   if (!currentUser) {
     return (
@@ -32,6 +36,10 @@ export function RoleRouteGuard({
         state={{ from: location.pathname }}
       />
     );
+  }
+
+  if (location.pathname === '/' && currentUser.role !== 'owner') {
+    return <Navigate to={ROLE_DEFAULT_HOME[currentUser.role]} replace />;
   }
 
   const allowedByExplicitList = allowedRoles

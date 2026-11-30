@@ -373,6 +373,8 @@ export interface Worker {
   active?: boolean;
   loginUsername?: string;
   accountStatus?: WorkerAccountStatus;
+  aadhaarLast4?: string | null;
+  alternativeWorkerId?: string | null;
   notes?: string;
   attendanceToday: AttendanceStatus;
   daysWorkedThisMonth: number;

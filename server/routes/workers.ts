@@ -18,8 +18,22 @@ const workerSchema = z.object({
   joinDate: z.string().optional(),
   skills: z.array(z.string()).optional(),
   emergencyContact: z.string().optional(),
+  aadhaarLast4: z
+    .string()
+    .trim()
+    .regex(/^\d{4}$/, 'Aadhaar Last 4 Digits must be exactly 4 numeric digits')
+    .optional()
+    .nullable()
+    .or(z.literal('')),
+  alternativeWorkerId: z.string().trim().max(64).optional().nullable().or(z.literal('')),
   notes: z.string().optional(),
 });
+
+function sanitizeWorkerForRole<T extends Record<string, any>>(worker: T, role: string): T {
+  if (role === 'owner' || role === 'admin') return worker;
+  const { aadhaarLast4: _a, alternativeWorkerId: _alt, ...rest } = worker;
+  return rest as T;
+}
 
 // GET /api/v1/workers
 router.get('/', async (req: Request, res: Response) => {
@@ -42,7 +56,7 @@ router.get('/', async (req: Request, res: Response) => {
         where: { userId },
         include: { _count: { select: { attendance: true } } },
       });
-      res.json({ workers: worker ? [worker] : [], total: worker ? 1 : 0 });
+      res.json({ workers: worker ? [sanitizeWorkerForRole(worker, role)] : [], total: worker ? 1 : 0 });
       return;
     }
 
@@ -69,7 +83,7 @@ router.get('/', async (req: Request, res: Response) => {
       prisma.worker.count({ where }),
     ]);
 
-    res.json({ workers, total });
+    res.json({ workers: workers.map((w) => sanitizeWorkerForRole(w, role)), total });
   } catch (err) {
     console.error('[workers/GET]', err);
     res.status(500).json({ error: 'Failed to fetch workers' });
@@ -106,7 +120,7 @@ router.get('/:id', async (req: Request, res: Response) => {
       return;
     }
 
-    res.json({ worker });
+    res.json({ worker: sanitizeWorkerForRole(worker, role) });
   } catch (err) {
     console.error('[workers/GET/:id]', err);
     res.status(500).json({ error: 'Failed to fetch worker' });
@@ -124,6 +138,10 @@ router.post(
         data: {
           ...req.body,
           isDemo: Boolean(req.user!.isDemo),
+          aadhaarLast4: req.body.aadhaarLast4 ? String(req.body.aadhaarLast4).trim() : null,
+          alternativeWorkerId: req.body.alternativeWorkerId
+            ? String(req.body.alternativeWorkerId).trim()
+            : null,
           joinDate: req.body.joinDate ? new Date(req.body.joinDate) : null,
           skills: req.body.skills ?? [],
         },
@@ -155,10 +173,20 @@ router.patch(
         where: { id: req.params.id },
         data: {
           ...req.body,
+          ...(req.body.aadhaarLast4 !== undefined
+            ? { aadhaarLast4: req.body.aadhaarLast4 ? String(req.body.aadhaarLast4).trim() : null }
+            : {}),
+          ...(req.body.alternativeWorkerId !== undefined
+            ? {
+                alternativeWorkerId: req.body.alternativeWorkerId
+                  ? String(req.body.alternativeWorkerId).trim()
+                  : null,
+              }
+            : {}),
           joinDate: req.body.joinDate ? new Date(req.body.joinDate) : undefined,
         },
       });
-      res.json({ worker });
+      res.json({ worker: sanitizeWorkerForRole(worker, req.user!.role) });
     } catch (err) {
       console.error('[workers/PATCH/:id]', err);
       res.status(500).json({ error: 'Failed to update worker' });

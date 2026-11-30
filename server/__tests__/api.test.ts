@@ -124,6 +124,8 @@ async function runTests() {
   const origProjectCreate = prisma.project.create.bind(prisma.project);
   const origClientFindFirst = prisma.client.findFirst.bind(prisma.client);
   const origClientCreate = prisma.client.create.bind(prisma.client);
+  const origWorkerFindFirst = prisma.worker.findFirst.bind(prisma.worker);
+  const origWorkerFindMany = prisma.worker.findMany.bind(prisma.worker);
 
   (prisma.client as any).findFirst = async ({ where }: any) => {
     if (where.userId === 'usr-client-1' || where.id === 'cli-1') {
@@ -2050,6 +2052,8 @@ async function runTests() {
     (prisma.project as any).create = origProjectCreate;
     (prisma.client as any).findFirst = origClientFindFirst;
     (prisma.client as any).create = origClientCreate;
+    (prisma.worker as any).findFirst = origWorkerFindFirst;
+    (prisma.worker as any).findMany = origWorkerFindMany;
 
     const ownerUser = await prisma.user.findUnique({ where: { email: 'vasanthvvt@gmail.com' } });
     assert.ok(ownerUser, 'Owner account must exist');
@@ -2273,6 +2277,47 @@ async function runTests() {
     assert.strictEqual(delivStatuses[0], 200, 'First concurrent delivery within bounds must succeed (200)');
     assert.strictEqual(delivStatuses[1], 409, 'Second concurrent delivery exceeding ordered qty must fail (409)');
     console.log('  ✓ PASS: Concurrent purchase order deliveries prevent over-delivery atomically (409)');
+
+    // 11. Stage 29: Worker Aadhaar Last 4 Digits & Privacy Safeguards
+    const resWrkEmpty = await request(app)
+      .post('/api/v1/workers')
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({ name: 'Stage29 Worker', role: 'Mason', phone: '9876500001' });
+    assert.strictEqual(resWrkEmpty.status, 201, 'Worker created without Aadhaar (201)');
+    const stage29WrkId = resWrkEmpty.body.worker.id;
+
+    const resWrkBadAadhaar = await request(app)
+      .patch(`/api/v1/workers/${stage29WrkId}`)
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({ aadhaarLast4: '123456789012' });
+    assert.strictEqual(resWrkBadAadhaar.status, 422, 'Full 12-digit Aadhaar rejected (422)');
+
+    const resWrkAlphaAadhaar = await request(app)
+      .patch(`/api/v1/workers/${stage29WrkId}`)
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({ aadhaarLast4: '12AB' });
+    assert.strictEqual(resWrkAlphaAadhaar.status, 422, 'Non-numeric Aadhaar Last 4 rejected (422)');
+
+    const resWrkValidAadhaar = await request(app)
+      .patch(`/api/v1/workers/${stage29WrkId}`)
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({ aadhaarLast4: '4321', alternativeWorkerId: 'SITE-BADGE-99' });
+    assert.strictEqual(resWrkValidAadhaar.status, 200, 'Valid 4-digit Aadhaar & alt ID accepted (200)');
+    assert.strictEqual(resWrkValidAadhaar.body.worker.aadhaarLast4, '4321');
+
+    // Non-owner supervisor cannot see aadhaarLast4 or alternativeWorkerId
+    const resSupListWrk = await request(app)
+      .get('/api/v1/workers')
+      .set('Authorization', `Bearer ${supToken}`);
+    if (resSupListWrk.status === 200) {
+      for (const w of resSupListWrk.body.workers as any[]) {
+        assert.strictEqual(w.aadhaarLast4, undefined, 'Supervisor must not see worker aadhaarLast4');
+        assert.strictEqual(w.alternativeWorkerId, undefined, 'Supervisor must not see worker alternativeWorkerId');
+      }
+    }
+    await prisma.worker.deleteMany({ where: { id: stage29WrkId } });
+    await prisma.worker.deleteMany({ where: { name: 'Stage29 Worker' } });
+    console.log('  ✓ PASS [Stage 29]: Worker Aadhaar Last 4 Digits validation & role privacy verified');
 
     // Cleanup Stage 24-27 test records (never touch demo records or owner)
     if (typeof (prisma.purchaseOrder as any).delete === 'function') {

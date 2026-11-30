@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import {
   ArrowRight,
@@ -52,12 +52,22 @@ const ROLE_ICONS: Record<AppRole, React.ComponentType<{ className?: string }>> =
 };
 
 export function DemoLoginPage() {
-  const { demoUsers, loginAsDemoUser, loginWithCredentials } = useAuth();
+  const { currentUser, authLoading, demoUsers, loginAsDemoUser, loginWithCredentials } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const fromPath = (location.state as { from?: string } | null)?.from;
 
-  const [username, setUsername] = useState('vasanthvvt@gmail.com');
+  const [username, setUsername] = useState('');
+
+  useEffect(() => {
+    if (!authLoading && currentUser) {
+      const target =
+        fromPath && fromPath !== '/login'
+          ? fromPath
+          : ROLE_DEFAULT_HOME[currentUser.role];
+      navigate(target, { replace: true });
+    }
+  }, [authLoading, currentUser, fromPath, navigate]);
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [rememberMe, setRememberMe] = useState(true);

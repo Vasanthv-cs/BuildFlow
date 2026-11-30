@@ -48,31 +48,23 @@ router.get('/usage', async (_req: Request, res: Response) => {
     const publicSchemaBytes = Number(schemaSizeRows[0]?.schema_bytes ?? 0);
     const dbPercentUsed = Math.round((dbSizeBytes / DB_QUOTA_BYTES) * 10000) / 100;
 
-    // 2. Efficient aggregate counts (Real workspace vs Total including demo)
-    const [
-      realWorkers,
-      realProjects,
-      realAttendance,
-      realWages,
-      realExpenses,
-      realSuppliers,
-      realDocuments,
-      realOrders,
-      totalAuditLogs,
-      docStorageAgg,
-      realDocStorageAgg,
-      monthlyDocGrowth,
-      monthlyRecordGrowth,
-    ] = await Promise.all([
+    // 2. Efficient aggregate counts in bounded batches to avoid exhausting pooler connections
+    const [realWorkers, realProjects, realAttendance, realWages] = await Promise.all([
       prisma.worker.count({ where: { isDemo: false } }),
       prisma.project.count({ where: { isDemo: false } }),
       prisma.attendance.count({ where: { isDemo: false } }),
       prisma.wage.count({ where: { isDemo: false } }),
+    ]);
+
+    const [realExpenses, realSuppliers, realDocuments, realOrders, totalAuditLogs] = await Promise.all([
       prisma.expense.count({ where: { isDemo: false } }),
       prisma.supplier.count({ where: { isDemo: false } }),
       prisma.document.count({ where: { isDemo: false } }),
       prisma.purchaseOrder.count({ where: { isDemo: false } }),
       prisma.auditLog.count(),
+    ]);
+
+    const [docStorageAgg, realDocStorageAgg, monthlyDocGrowth, monthlyRecordGrowth] = await Promise.all([
       prisma.document.aggregate({ _sum: { size: true }, _count: true }),
       prisma.document.aggregate({ where: { isDemo: false }, _sum: { size: true }, _count: true }),
       prisma.$queryRawUnsafe<Array<{ month: string; doc_count: bigint | number; total_bytes: bigint | number }>>(

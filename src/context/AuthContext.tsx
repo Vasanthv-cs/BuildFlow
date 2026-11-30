@@ -66,6 +66,7 @@ function workerToAuthUser(worker: Worker): AuthUser {
 
 interface AuthContextValue {
   currentUser: AuthUser | null;
+  authLoading: boolean;
   isAuthenticated: boolean;
   demoUsers: AuthUser[];
   registeredUsers: AuthUser[];
@@ -94,6 +95,15 @@ const INITIAL_ALL_USERS: AuthUser[] = [
 ];
 
 function loadInitialUser(): AuthUser | null {
+  // Never auto-restore demo or localStorage users in production; require backend session verification
+  if (!isDemoAuthEnabled()) {
+    try {
+      window.localStorage.removeItem(STORAGE_KEY);
+    } catch {
+      // Ignore storage access restrictions
+    }
+    return null;
+  }
   try {
     const savedId = window.localStorage.getItem(STORAGE_KEY);
     if (savedId === 'logged_out') return null;
@@ -104,21 +114,22 @@ function loadInitialUser(): AuthUser | null {
   } catch {
     // Ignore storage access restrictions
   }
-  // In development with explicit demo mode enabled, default to owner demo account; otherwise require login
-  if (isDemoAuthEnabled()) {
-    return DEMO_USERS[0];
-  }
-  return null;
+  return DEMO_USERS[0];
 }
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [registeredUsers, setRegisteredUsers] = useState<AuthUser[]>(INITIAL_ALL_USERS);
   const [currentUser, setCurrentUser] = useState<AuthUser | null>(loadInitialUser);
+  const [authLoading, setAuthLoading] = useState<boolean>(() => !isDemoAuthEnabled());
 
   const persistUser = useCallback((user: AuthUser | null) => {
     setCurrentUser(user);
     try {
-      window.localStorage.setItem(STORAGE_KEY, user ? user.id : 'logged_out');
+      if (!isDemoAuthEnabled()) {
+        window.localStorage.removeItem(STORAGE_KEY);
+      } else {
+        window.localStorage.setItem(STORAGE_KEY, user ? user.id : 'logged_out');
+      }
     } catch {
       // Ignore storage failures
     }
@@ -231,35 +242,43 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     [],
   );
 
-  // Verify active session with backend on initial mount
+  // Verify active HTTP-only cookie session with backend on initial mount
   useEffect(() => {
+    let cancelled = false;
     authApi
       .getMe()
       .then(({ user }) => {
-        if (!user) return;
-        const matched = registeredUsers.find(
-          (u) => u.email.toLowerCase() === user.email.toLowerCase(),
-        );
-        if (matched) {
-          persistUser(matched);
-        } else {
-          persistUser({
-            id: user.userId,
-            username: user.email.split('@')[0],
-            fullName: user.email.split('@')[0],
-            email: user.email,
-            phone: '',
-            role: user.role as AppRole,
-            title: `${user.role.toUpperCase()} (Authenticated)`,
-            initials: user.role.slice(0, 2).toUpperCase(),
-            assignedProjectIds: [] as string[],
-          });
+        if (cancelled) return;
+        if (!user) {
+          persistUser(null);
+          return;
         }
+        persistUser({
+          id: user.userId,
+          username: user.email.split('@')[0],
+          fullName: user.email.split('@')[0],
+          email: user.email,
+          phone: '',
+          role: user.role as AppRole,
+          title: `${user.role.toUpperCase()} (Authenticated)`,
+          initials: user.role.slice(0, 2).toUpperCase(),
+          assignedProjectIds: [] as string[],
+        });
       })
       .catch(() => {
-        // Backend offline or no active session - fallback to local storage
+        if (cancelled) return;
+        // Invalid, expired, or absent session — clear any client state in real mode
+        if (!isDemoAuthEnabled()) {
+          persistUser(null);
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setAuthLoading(false);
       });
-  }, [registeredUsers, persistUser]);
+    return () => {
+      cancelled = true;
+    };
+  }, [persistUser]);
 
   const loginWithCredentials = useCallback(
     async (
@@ -269,55 +288,60 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     ): Promise<{ ok: boolean; user?: AuthUser; error?: string }> => {
       const normalized = username.trim().toLowerCase();
       if (!normalized || !password.trim()) {
-        return { ok: false, error: 'Enter both username and password.' };
+        return { ok: false, error: 'Enter both email and password.' };
       }
-      const matched = registeredUsers.find(
-        (u) =>
-          u.username.toLowerCase() === normalized ||
-          u.email.toLowerCase() === normalized,
-      );
 
-      // Attempt authentication with Express backend
-      const emailCandidate =
-        matched?.email ||
-        (normalized.includes('@') ? normalized : `${normalized}@buildflow.app`);
+      const emailCandidate = normalized.includes('@')
+        ? normalized
+        : isDemoAuthEnabled()
+        ? `${normalized}@buildflow.app`
+        : normalized;
 
       try {
         const res = await authApi.login({ email: emailCandidate, password, rememberMe });
         if (res?.user) {
-          const authUser: AuthUser = matched
-            ? matched
-            : {
-                id: res.user.id,
-                username: res.user.email.split('@')[0],
-                fullName: res.user.name || res.user.email,
-                email: res.user.email,
-                phone: '',
-                role: res.user.role as AppRole,
-                title: `${res.user.role.toUpperCase()} (Authenticated)`,
-                initials: (res.user.name || res.user.role).slice(0, 2).toUpperCase(),
-                assignedProjectIds: [] as string[],
-              };
+          const authUser: AuthUser = {
+            id: res.user.id,
+            username: res.user.email.split('@')[0],
+            fullName: res.user.name || res.user.email,
+            email: res.user.email,
+            phone: '',
+            role: res.user.role as AppRole,
+            title: `${res.user.role.toUpperCase()} (Authenticated)`,
+            initials: (res.user.name || res.user.role).slice(0, 2).toUpperCase(),
+            assignedProjectIds: [] as string[],
+          };
           persistUser(authUser);
           return { ok: true, user: authUser };
         }
       } catch (err: any) {
-        // Report clear error on failure; NEVER silently authenticate or fallback to demo session
-        if (err instanceof ApiError && err.status === 401) {
-          return { ok: false, error: 'Invalid email or password.' };
+        if (err instanceof ApiError) {
+          if (err.status === 401) {
+            return { ok: false, error: 'Invalid email or password.' };
+          }
+          if (err.status === 403) {
+            return { ok: false, error: 'Account inactive or access denied.' };
+          }
+          if (err.status === 429) {
+            return { ok: false, error: 'Too many login attempts. Please wait a few minutes.' };
+          }
+          if (err.status >= 500) {
+            return { ok: false, error: 'Backend server unavailable. Please try again shortly.' };
+          }
+          return { ok: false, error: err.message || 'Unable to sign in.' };
         }
         return {
           ok: false,
-          error: err.message || 'Unable to connect to authentication server. Please check your connection.',
+          error: 'Network connection problem. Unable to reach authentication server.',
         };
       }
 
       return {
         ok: false,
-        error: 'Invalid credentials or unable to sign in.',
+        error: 'Invalid email or password.',
       };
     },
-    [registeredUsers, persistUser],
+    [persistUser],
   );
 
   const switchRole = useCallback(
@@ -349,6 +373,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const value = useMemo<AuthContextValue>(
     () => ({
       currentUser,
+      authLoading,
       isAuthenticated: Boolean(currentUser),
       demoUsers: DEMO_USERS,
       registeredUsers,
@@ -364,6 +389,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }),
     [
       currentUser,
+      authLoading,
       registeredUsers,
       permissions,
       loginAsDemoUser,

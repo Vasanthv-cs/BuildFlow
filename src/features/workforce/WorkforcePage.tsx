@@ -95,6 +95,8 @@ export function WorkforcePage() {
   const [fActive, setFActive] = useState(true);
   const [fUsername, setFUsername] = useState('');
   const [fAccountStatus, setFAccountStatus] = useState<WorkerAccountStatus>('Invited');
+  const [fAadhaarLast4, setFAadhaarLast4] = useState('');
+  const [fAlternativeId, setFAlternativeId] = useState('');
   const [fNotes, setFNotes] = useState('');
   const [fError, setFError] = useState('');
 
@@ -189,6 +191,8 @@ export function WorkforcePage() {
     setFActive(true);
     setFUsername('');
     setFAccountStatus('Invited');
+    setFAadhaarLast4('');
+    setFAlternativeId('');
     setFNotes('');
     setFError('');
     setFormOpen(true);
@@ -214,6 +218,8 @@ export function WorkforcePage() {
     setFActive(worker.active ?? true);
     setFUsername(worker.loginUsername ?? '');
     setFAccountStatus(worker.accountStatus ?? 'Active');
+    setFAadhaarLast4(worker.aadhaarLast4 ?? '');
+    setFAlternativeId(worker.alternativeWorkerId ?? '');
     setFNotes(worker.notes ?? '');
     setFError('');
     setFormOpen(true);
@@ -231,6 +237,11 @@ export function WorkforcePage() {
     }
     if (fPhone.replace(/\D/g, '').length < 10) {
       setFError('Enter a valid 10-digit Indian phone number.');
+      return;
+    }
+    const cleanAadhaarLast4 = fAadhaarLast4.trim();
+    if (cleanAadhaarLast4 && !/^\d{4}$/.test(cleanAadhaarLast4)) {
+      setFError('Aadhaar Last 4 Digits must be exactly 4 numeric digits (or leave blank).');
       return;
     }
     let overrideSalary: number | null = null;
@@ -253,6 +264,8 @@ export function WorkforcePage() {
       active: fActive,
       loginUsername: fUsername.trim(),
       accountStatus: fActive ? fAccountStatus : ('Disabled' as WorkerAccountStatus),
+      aadhaarLast4: cleanAadhaarLast4 || null,
+      alternativeWorkerId: fAlternativeId.trim() || null,
       notes: fNotes.trim(),
     };
 
@@ -798,6 +811,37 @@ export function WorkforcePage() {
                 </div>
               </div>
 
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div className="space-y-1.5">
+                  <Label htmlFor="wm-aadhaar">Aadhaar Last 4 Digits (Optional)</Label>
+                  <Input
+                    id="wm-aadhaar"
+                    value={fAadhaarLast4}
+                    onChange={(e) => setFAadhaarLast4(e.target.value.replace(/\D/g, '').slice(0, 4))}
+                    maxLength={4}
+                    inputMode="numeric"
+                    pattern="\d{4}"
+                    placeholder="e.g. 1234"
+                  />
+                  <p className="text-[11px] text-[#77766F]">
+                    Privacy-safe: only the last 4 digits are stored. Never enter full 12-digit Aadhaar.
+                  </p>
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="wm-alt-id">Alternative Worker ID (Optional)</Label>
+                  <Input
+                    id="wm-alt-id"
+                    value={fAlternativeId}
+                    onChange={(e) => setFAlternativeId(e.target.value)}
+                    maxLength={64}
+                    placeholder="e.g. Voter ID / PAN / Site Badge"
+                  />
+                  <p className="text-[11px] text-[#77766F]">
+                    Use if the worker prefers not to share Aadhaar digits.
+                  </p>
+                </div>
+              </div>
+
               <div className="space-y-1.5">
                 <Label htmlFor="wm-notes">Notes</Label>
                 <Textarea
@@ -859,6 +903,14 @@ export function WorkforcePage() {
                   {profileData.worker.role} · {profileData.worker.phone} · Usual Site:{' '}
                   {profileData.siteName} · Joined{' '}
                   {formatIndianDate(profileData.worker.joinedDate)}
+                  {(profileData.worker.aadhaarLast4 || profileData.worker.alternativeWorkerId) && (
+                    <span className="ml-2 font-mono text-[11px] text-slate-600">
+                      · ID:{' '}
+                      {profileData.worker.aadhaarLast4
+                        ? `XXXX-XXXX-${profileData.worker.aadhaarLast4}`
+                        : profileData.worker.alternativeWorkerId}
+                    </span>
+                  )}
                 </DialogDescription>
               </DialogHeader>
 
