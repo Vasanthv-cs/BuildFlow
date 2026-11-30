@@ -14,20 +14,33 @@ export class ApiError extends Error {
   }
 }
 
-async function request<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
+async function request<T>(
+  endpoint: string,
+  options: RequestInit & { timeoutMs?: number } = {},
+): Promise<T> {
   const url = `${BASE_URL}${endpoint}`;
   const isFormData = options.body instanceof FormData;
+  const { timeoutMs = 20000, ...fetchOptions } = options;
 
   const headers: Record<string, string> = {
     ...(isFormData ? {} : { 'Content-Type': 'application/json' }),
-    ...((options.headers as Record<string, string>) || {}),
+    ...((fetchOptions.headers as Record<string, string>) || {}),
   };
 
-  const response = await fetch(url, {
-    credentials: 'include', // Include HTTP-only cookie
-    ...options,
-    headers,
-  });
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      credentials: 'include', // Include HTTP-only cookie
+      ...fetchOptions,
+      headers,
+      signal: fetchOptions.signal ?? controller.signal,
+    });
+  } finally {
+    clearTimeout(timer);
+  }
 
   if (!response.ok) {
     let errorMsg = `Request failed: ${response.status} ${response.statusText}`;
@@ -68,6 +81,7 @@ export const authApi = {
     request<{ user: { id: string; email: string; name: string; role: string } }>('/api/v1/auth/login', {
       method: 'POST',
       body: JSON.stringify(data),
+      timeoutMs: 45000,
     }),
 
   logout: () =>
@@ -82,7 +96,9 @@ export const authApi = {
     }),
 
   getMe: () =>
-    request<{ user: { userId: string; role: string; email: string } }>('/api/v1/auth/me'),
+    request<{ user: { userId: string; role: string; email: string } }>('/api/v1/auth/me', {
+      timeoutMs: 6000,
+    }),
 
   verifyInvitation: (token: string) =>
     request<{ invitation: { email: string; name: string; role: string; expiresAt: string } }>(
